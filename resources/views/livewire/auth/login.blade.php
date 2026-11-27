@@ -125,6 +125,10 @@ new #[Layout('components.layouts.auth-bootstrap', ['title' => 'تسجيل الد
 }; ?>
 
 <div>
+    @error('google')
+        <div class="alert alert-danger" role="alert">{{ $message }}</div>
+    @enderror
+
     <form wire:submit="login">
         <div class="mb-3">
             <label for="email" class="form-label">البريد الإلكتروني</label>
@@ -162,5 +166,13 @@ new #[Layout('components.layouts.auth-bootstrap', ['title' => 'تسجيل الد
             </span>
         </button>
     </form>
+
+    <div class="auth-divider"><span>أو</span></div>
+
+    <a href="{{ route('auth.google.redirect') }}"
+       class="btn btn-outline-dark w-100 d-flex align-items-center justify-content-center gap-2 py-2">
+        <i class="bi bi-google" aria-hidden="true"></i>
+        <span>المتابعة باستخدام Google</span>
+    </a>
 
 </div>

@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Helpers\PermissionHelper;
 use App\Models\Admin\Center;
 use App\Models\Admin\Group;
 use App\Models\Admin\Hr\Employee;
@@ -9,6 +10,7 @@ use App\Models\Admin\Hr\JobPosition;
 use App\Models\Admin\Permission;
 use App\Models\Admin\Project;
 use App\Models\Admin\Student\Student;
+use Database\Factories\UserFactory;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
@@ -20,7 +22,7 @@ use Illuminate\Support\Str;
 
 class User extends Authenticatable
 {
-    /** @use HasFactory<\Database\Factories\UserFactory> */
+    /** @use HasFactory<UserFactory> */
     use HasFactory, Notifiable;
 
     /*
@@ -48,7 +50,7 @@ class User extends Authenticatable
                 ? route('admin.students.show', $student, absolute: false)
                 : route('admin.profile', absolute: false),
             'beneficiary' => route('admin.beneficiary.dashboard', absolute: false),
-            'rowaduna' => \App\Helpers\PermissionHelper::can($this, 'page:admin.rowaduna.dashboard', 'view')
+            'rowaduna' => PermissionHelper::can($this, 'page:admin.rowaduna.dashboard', 'view')
                 ? route('admin.rowaduna.dashboard', absolute: false)
                 : route('admin.dashboard', absolute: false),
             default => null,
@@ -87,6 +89,7 @@ class User extends Authenticatable
             'is_active' => 'boolean',
             'must_change_password' => 'boolean',
             'activation_email_sent_at' => 'datetime',
+            'google_linked_at' => 'datetime',
         ];
     }
 

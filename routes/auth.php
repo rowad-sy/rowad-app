@@ -1,6 +1,8 @@
 <?php
 
+use App\Http\Controllers\Auth\GoogleAuthController;
 use App\Http\Controllers\Auth\VerifyEmailController;
+use App\Livewire\Actions\Logout;
 use Illuminate\Support\Facades\Route;
 use Livewire\Volt\Volt;
 
@@ -8,6 +10,12 @@ Route::middleware('guest')->group(function () {
     // Single unified login page — detects user type and redirects accordingly
     Volt::route('login', 'auth.login')
         ->name('login');
+
+    Route::get('auth/google/redirect', [GoogleAuthController::class, 'redirect'])
+        ->name('auth.google.redirect');
+
+    Route::get('auth/google/callback', [GoogleAuthController::class, 'callback'])
+        ->name('auth.google.callback');
 
     // Choose action (login only — registration is handled by admins)
     Volt::route('choose', 'auth.choose')
@@ -57,5 +65,5 @@ Route::middleware(['auth', 'verified'])->group(function () {
         ->name('settings.appearance');
 });
 
-Route::post('logout', App\Livewire\Actions\Logout::class)
+Route::post('logout', Logout::class)
     ->name('logout');
