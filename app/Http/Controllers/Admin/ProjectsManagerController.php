@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
 use App\Models\Admin\Center;
+use App\Models\Admin\Group;
 use App\Models\Admin\Hr\Employee;
 use App\Models\Admin\Logistics\PurchaseRequest;
 use App\Models\Admin\MediaPlan;
@@ -13,6 +14,7 @@ use App\Models\Admin\ProjectDocs\AnnexDocument;
 use App\Models\Admin\ProjectTask;
 use App\Models\Admin\Student\Student;
 use App\Models\WorkflowAction;
+use App\Support\ProjectsManagerAccess;
 use Illuminate\Support\Facades\DB;
 
 class ProjectsManagerController extends Controller
@@ -80,16 +82,35 @@ class ProjectsManagerController extends Controller
             ->get();
 
         // ── الوثائق (تغييرات الوثائق + قيد المراجعة) ──
+        $user = auth()->user();
+        $roleDocumentIds = ProjectsManagerAccess::isProjectsManager($user)
+            ? AnnexDocument::query()
+                ->where('review_role_key', Group::ROLE_PROJECTS_MANAGER)
+                ->get()
+                ->filter(fn (AnnexDocument $document) => ProjectsManagerAccess::canManageRecord($user, AnnexDocument::class, $document))
+                ->modelKeys()
+            : [];
+        $legacyAssignedDocumentIds = AnnexDocument::query()
+            ->where('assigned_to', $user->id)
+            ->pluck('id')
+            ->map(fn ($id) => (int) $id)
+            ->all();
+        $visibleDocumentIds = array_values(array_unique(array_merge($roleDocumentIds, $legacyAssignedDocumentIds)));
+
         $documentsUnderReview = AnnexDocument::with(['template', 'project', 'creator'])
             ->where('status', 'under_review')
+            ->whereIn('id', $visibleDocumentIds ?: [-1])
             ->orderBy('updated_at', 'desc')
             ->limit(8)
             ->get();
-        $documentsUnderReviewCount = AnnexDocument::where('status', 'under_review')->count();
+        $documentsUnderReviewCount = AnnexDocument::where('status', 'under_review')
+            ->whereIn('id', $visibleDocumentIds ?: [-1])
+            ->count();
 
-        // آخر التغييرات على وثائق المشاريع (تحديث/إرسال من مدراء المشاريع)
+        // لا تظهر تحديثات المسودات لمدير المشاريع قبل وصول إحالتها إليه.
         $recentDocChanges = WorkflowAction::with(['fromUser', 'workable'])
             ->where('workable_type', AnnexDocument::class)
+            ->whereIn('workable_id', $visibleDocumentIds ?: [-1])
             ->whereIn('action', ['update', 'submit'])
             ->orderBy('created_at', 'desc')
             ->limit(8)
