@@ -42,36 +42,36 @@ class ImportPreflight
             }
         };
 
-        $gather($enrollRows, [1 => 'course', 2 => 'period']);
+        $gather($enrollRows, [1 => 'course', 2 => 'period', 7 => 'set']);
         $gather($setRows, [1 => 'course', 2 => 'period', 3 => 'center']);
         $gather($certRows, [2 => 'design', 3 => 'course', 4 => 'period', 5 => 'set']);
 
         $missingFrom = function (array $wanted, array $existing): array {
-            return array_values(array_filter(array_keys($wanted), fn($n) => !isset($existing[$n])));
+            return array_values(array_filter(array_keys($wanted), fn ($n) => ! isset($existing[$n])));
         };
 
-        $index = fn($list) => array_fill_keys(
-            array_map(fn($n) => trim((string) $n), $list), true
+        $index = fn ($list) => array_fill_keys(
+            array_map(fn ($n) => trim((string) $n), $list), true
         );
 
         $missing = $missingFrom($names['course'], $index(Course::pluck('name_ar')->all()));
         if ($missing) {
-            $errors[] = 'مقررات غير موجودة — أنشئها من صفحة المقررات بأسماء مطابقة تماماً: ' . implode(' ، ', $missing);
+            $errors[] = 'مقررات غير موجودة — أنشئها من صفحة المقررات بأسماء مطابقة تماماً: '.implode(' ، ', $missing);
         }
 
         $missing = $missingFrom($names['period'], $index(Period::pluck('name_ar')->all()));
         if ($missing) {
-            $errors[] = 'فترات غير موجودة — أنشئها من صفحة الفترات: ' . implode(' ، ', $missing);
+            $errors[] = 'فترات غير موجودة — أنشئها من صفحة الفترات: '.implode(' ، ', $missing);
         }
 
         $missing = $missingFrom($names['center'], $index(Center::pluck('name')->all()));
         if ($missing) {
-            $errors[] = 'مراكز غير موجودة — أنشئها من صفحة المراكز: ' . implode(' ، ', $missing);
+            $errors[] = 'مراكز غير موجودة — أنشئها من صفحة المراكز: '.implode(' ، ', $missing);
         }
 
         $missing = $missingFrom($names['design'], $index(CertificateDesign::pluck('name')->all()));
         if ($missing) {
-            $errors[] = 'تصاميم شهادات غير موجودة — أنشئها من صفحة تصاميم الشهادات: ' . implode(' ، ', $missing);
+            $errors[] = 'تصاميم شهادات غير موجودة — أنشئها من صفحة تصاميم الشهادات: '.implode(' ، ', $missing);
         }
 
         $setsInDb = $index(CertificateSignatorySet::pluck('name')->all());
@@ -84,10 +84,10 @@ class ImportPreflight
         }
         $missing = array_values(array_filter(
             array_keys($names['set']),
-            fn($n) => !isset($setsInDb[$n]) && !isset($setsInFile[$n])
+            fn ($n) => ! isset($setsInDb[$n]) && ! isset($setsInFile[$n])
         ));
         if ($missing) {
-            $errors[] = 'مجموعات توقيعات مذكورة في الشهادات وغير معرّفة (لا في شيت signatory_sets ولا في النظام): ' . implode(' ، ', $missing);
+            $errors[] = 'مجموعات توقيعات مذكورة في التسجيلات أو الشهادات وغير معرّفة (لا في شيت signatory_sets ولا في النظام): '.implode(' ، ', $missing);
         }
 
         $validRoles = array_keys(CertificateSigner::ROLES);
@@ -95,13 +95,13 @@ class ImportPreflight
         $bad = [];
         foreach ($signerRows as $r) {
             $role = trim((string) ($r[2] ?? ''));
-            if ($role !== '' && !in_array($role, $validRoles, true) && !isset($roleLabels[$role])) {
+            if ($role !== '' && ! in_array($role, $validRoles, true) && ! isset($roleLabels[$role])) {
                 $bad[] = $role;
             }
         }
         if ($bad) {
-            $errors[] = 'أدوار موقعين غير صالحة في شيت signers (المسموح: ' . implode('/', $validRoles)
-                . ' أو تسمياتها العربية): ' . implode(' ، ', array_unique($bad));
+            $errors[] = 'أدوار موقعين غير صالحة في شيت signers (المسموح: '.implode('/', $validRoles)
+                .' أو تسمياتها العربية): '.implode(' ، ', array_unique($bad));
         }
 
         return $errors;
@@ -109,13 +109,13 @@ class ImportPreflight
 
     protected static function rows(Spreadsheet $spreadsheet, string $title): array
     {
-        if (!in_array($title, $spreadsheet->getSheetNames(), true)) {
+        if (! in_array($title, $spreadsheet->getSheetNames(), true)) {
             return [];
         }
 
         $rows = $spreadsheet->getSheetByName($title)->toArray(null, true, false, false);
         array_shift($rows);
 
-        return array_values(array_filter($rows, fn($r) => trim((string) ($r[0] ?? '')) !== ''));
+        return array_values(array_filter($rows, fn ($r) => trim((string) ($r[0] ?? '')) !== ''));
     }
 }

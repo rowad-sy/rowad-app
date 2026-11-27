@@ -79,7 +79,7 @@
                     <div class="mb-3">
                         <label class="form-label">مجموعة التوقيعات</label>
                         <select name="signatory_set_id" class="form-select">
-                            <option value="">تلقائي (حسب المقرر + الفترة + مركز كل طالب)</option>
+                            <option value="">تلقائي (حسب مجموعة تسجيل كل طالب، ثم المقرر والفترة والمركز)</option>
                             @foreach ($signatorySets as $set)
                                 <option value="{{ $set->id }}">
                                     {{ $set->name }}

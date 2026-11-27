@@ -1,6 +1,7 @@
 <?php
 
 use App\Exports\Students\StudentFullExport;
+use App\Imports\Students\ImportPreflight;
 use App\Imports\Students\StudentFullImport;
 use App\Models\Admin\Center;
 use App\Models\Admin\Project;
@@ -11,6 +12,7 @@ use App\Models\Admin\Student\CertificateSigner;
 use App\Models\Admin\Student\Course;
 use App\Models\Admin\Student\Period;
 use App\Models\Admin\Student\Student;
+use App\Models\Admin\Student\StudentEnrollment;
 use App\Models\User;
 use Illuminate\Support\Facades\Storage;
 use Maatwebsite\Excel\Facades\Excel;
@@ -59,7 +61,7 @@ beforeEach(function () {
         'design_id' => $this->design->id,
         'student_id' => $this->student->id,
         'signatory_set_id' => $this->set->id,
-        'barcode_hash' => hash('sha256', 'seed-2026-90001' . config('app.key')),
+        'barcode_hash' => hash('sha256', 'seed-2026-90001'.config('app.key')),
         'issue_date' => '2026-05-01',
         'is_verified' => true,
     ]);
@@ -68,6 +70,16 @@ beforeEach(function () {
 it('round-trips signers, sets and certificate links through full export then full import', function () {
     $relative = 'testing/cert-roundtrip.xlsx';
     Storage::disk('local')->makeDirectory('testing');
+
+    $enrollment = StudentEnrollment::create([
+        'student_id' => $this->student->id,
+        'course_id' => $this->course->id,
+        'period_id' => $this->period->id,
+        'signatory_set_id' => $this->set->id,
+        'enrollment_date' => '2026-01-01',
+        'status' => 'enrolled',
+        'is_certificate_eligible' => true,
+    ]);
 
     Excel::store(new StudentFullExport([$this->student->id]), $relative, 'local');
     expect(Storage::disk('local')->exists($relative))->toBeTrue();
@@ -82,7 +94,7 @@ it('round-trips signers, sets and certificate links through full export then ful
     expect(CertificateSigner::count())->toBe(0)
         ->and(CertificateSignatorySet::count())->toBe(0);
 
-    $import = new StudentFullImport();
+    $import = new StudentFullImport;
     Excel::import($import, $relative, 'local');
 
     expect($import->signersImported)->toBe(3)
@@ -103,13 +115,125 @@ it('round-trips signers, sets and certificate links through full export then ful
     // الشهادة استعادت ربطها وحالة التوثيق (نعم => true)
     $this->cert->refresh();
     expect($this->cert->signatory_set_id)->toBe($restoredSet->id)
-        ->and($this->cert->is_verified)->toBeTrue();
+        ->and($this->cert->is_verified)->toBeTrue()
+        ->and($enrollment->fresh()->signatory_set_id)->toBe($restoredSet->id);
+
+    Storage::disk('local')->delete($relative);
+});
+
+it('uses each selected student enrollment signatory set when issuing mixed-course certificates', function () {
+    $secondCourse = Course::create([
+        'project_id' => $this->course->project_id,
+        'name_ar' => 'دورة اختبار ثانية',
+        'name_en' => 'Second Test Course',
+    ]);
+    $secondSet = CertificateSignatorySet::create([
+        'name' => 'مجموعة الدورة الثانية',
+        'course_id' => $secondCourse->id,
+        'period_id' => $this->period->id,
+        'center_id' => $this->center->id,
+        'instructor_signer_id' => $this->instructor->id,
+        'center_manager_signer_id' => $this->centerManager->id,
+        'project_manager_signer_id' => $this->projectManager->id,
+    ]);
+
+    $students = collect([
+        ['STU-MIXED-1', $this->course, $this->set],
+        ['STU-MIXED-2', $secondCourse, $secondSet],
+    ])->map(function (array $row) {
+        [$code, $course, $set] = $row;
+        $student = Student::create([
+            'student_code' => $code,
+            'first_name_ar' => 'طالب',
+            'last_name_ar' => 'متعدد الدورات',
+            'center_id' => $this->center->id,
+            'gender' => 'male',
+            'status' => 'active',
+            'enrollment_date' => '2026-01-01',
+        ]);
+
+        StudentEnrollment::create([
+            'student_id' => $student->id,
+            'course_id' => $course->id,
+            'period_id' => $this->period->id,
+            'signatory_set_id' => $set->id,
+            'enrollment_date' => '2026-01-01',
+            'status' => 'enrolled',
+            'is_certificate_eligible' => true,
+        ]);
+
+        return $student;
+    });
+
+    $response = $this->post(route('admin.students.certificates.generate'), [
+        'design_id' => $this->design->id,
+        'student_ids' => $students->pluck('id')->all(),
+        'course_id' => null,
+        'period_id' => null,
+        'signatory_set_id' => null,
+    ]);
+
+    $response->assertSessionHas('success');
+    expect(Certificate::whereIn('student_id', $students->pluck('id'))->count())->toBe(2);
+
+    foreach ($students as $index => $student) {
+        $expectedSet = $index === 0 ? $this->set : $secondSet;
+        expect(Certificate::where('student_id', $student->id)->first()->signatory_set_id)
+            ->toBe($expectedSet->id);
+    }
+});
+
+it('imports or updates enrollment signatory mappings from the full workbook', function () {
+    $enrollment = StudentEnrollment::create([
+        'student_id' => $this->student->id,
+        'course_id' => $this->course->id,
+        'period_id' => $this->period->id,
+        'enrollment_date' => '2026-01-01',
+        'status' => 'enrolled',
+        'is_certificate_eligible' => true,
+    ]);
+
+    $spreadsheet = new Spreadsheet;
+    $spreadsheet->removeSheetByIndex(0);
+
+    $students = $spreadsheet->createSheet();
+    $students->setTitle('students');
+    $students->fromArray([['student_code', 'first_name_ar', 'last_name_ar', 'center_name']], null, 'A1');
+    $students->fromArray([[$this->student->student_code, $this->student->first_name_ar, $this->student->last_name_ar, $this->center->name]], null, 'A2');
+
+    $enrollments = $spreadsheet->createSheet();
+    $enrollments->setTitle('enrollments');
+    $enrollments->fromArray([['student_code', 'course_name_ar', 'period_name_ar', 'enrollment_date', 'status', 'grade', 'is_certificate_eligible', 'signatory_set_name']], null, 'A1');
+    $enrollments->fromArray([[$this->student->student_code, $this->course->name_ar, $this->period->name_ar, '2026-01-01', 'enrolled', '', 'نعم', $this->set->name]], null, 'A2');
+
+    $signers = $spreadsheet->createSheet();
+    $signers->setTitle('signers');
+    $signers->fromArray([['signer_code', 'name_ar', 'role']], null, 'A1');
+    $signers->fromArray([
+        ['', $this->instructor->name_ar, 'instructor'],
+        ['', $this->centerManager->name_ar, 'center_manager'],
+        ['', $this->projectManager->name_ar, 'project_manager'],
+    ], null, 'A2');
+
+    $sets = $spreadsheet->createSheet();
+    $sets->setTitle('signatory_sets');
+    $sets->fromArray([['name', 'course_name_ar', 'period_name_ar', 'center_name', 'instructor_code', 'instructor_name', 'center_manager_code', 'center_manager_name', 'project_manager_code', 'project_manager_name']], null, 'A1');
+    $sets->fromArray([[$this->set->name, $this->course->name_ar, $this->period->name_ar, $this->center->name, '', $this->instructor->name_ar, '', $this->centerManager->name_ar, '', $this->projectManager->name_ar]], null, 'A2');
+
+    $relative = 'testing/enrollment-signatory-set.xlsx';
+    Storage::disk('local')->makeDirectory('testing');
+    (new Xlsx($spreadsheet))->save(Storage::disk('local')->path($relative));
+
+    Excel::import(new StudentFullImport, $relative, 'local');
+
+    expect(StudentEnrollment::count())->toBe(1)
+        ->and($enrollment->fresh()->signatory_set_id)->toBe($this->set->id);
 
     Storage::disk('local')->delete($relative);
 });
 
 it('imports legacy 3-sheet files without signers or sets sheets', function () {
-    $spreadsheet = new Spreadsheet();
+    $spreadsheet = new Spreadsheet;
     $spreadsheet->removeSheetByIndex(0);
 
     $students = $spreadsheet->createSheet();
@@ -132,7 +256,7 @@ it('imports legacy 3-sheet files without signers or sets sheets', function () {
     $writer->save(Storage::disk('local')->path($relative));
 
     $before = Certificate::count();
-    $import = new StudentFullImport();
+    $import = new StudentFullImport;
     Excel::import($import, $relative, 'local');
 
     expect(Student::where('student_code', 'STU-LEGACY-1')->exists())->toBeTrue()
@@ -149,10 +273,11 @@ it('imports legacy 3-sheet files without signers or sets sheets', function () {
     Storage::disk('local')->delete($relative);
 });
 
-it('auto-resolves signatory set by course, period and student center when no set name given', function () {    $relative = 'testing/cert-auto.xlsx';
+it('auto-resolves signatory set by course, period and student center when no set name given', function () {
+    $relative = 'testing/cert-auto.xlsx';
     Storage::disk('local')->makeDirectory('testing');
 
-    $spreadsheet = new Spreadsheet();
+    $spreadsheet = new Spreadsheet;
     $spreadsheet->removeSheetByIndex(0);
 
     $students = $spreadsheet->createSheet();
@@ -168,7 +293,7 @@ it('auto-resolves signatory set by course, period and student center when no set
     $writer = new Xlsx($spreadsheet);
     $writer->save(Storage::disk('local')->path($relative));
 
-    $import = new StudentFullImport();
+    $import = new StudentFullImport;
     Excel::import($import, $relative, 'local');
 
     $cert = Certificate::where('certificate_number', '2026-90003')->first();
@@ -191,7 +316,7 @@ it('renders center_name field in certificate preview from the student center', f
         'certificate_number' => '2026-90005',
         'design_id' => $certDesign->id,
         'student_id' => $this->student->id,
-        'barcode_hash' => hash('sha256', 'seed-2026-90005' . config('app.key')),
+        'barcode_hash' => hash('sha256', 'seed-2026-90005'.config('app.key')),
         'issue_date' => '2026-05-01',
     ]);
 
@@ -213,7 +338,7 @@ it('renders course name from signatory set when the certificate has no enrollmen
         'design_id' => $courseDesign->id,
         'student_id' => $this->student->id,
         'signatory_set_id' => $this->set->id,
-        'barcode_hash' => hash('sha256', 'seed-2026-90006' . config('app.key')),
+        'barcode_hash' => hash('sha256', 'seed-2026-90006'.config('app.key')),
         'issue_date' => '2026-05-01',
     ]);
 
@@ -255,7 +380,7 @@ it('duplicates a design with its images and links straight into the editor', fun
 });
 
 it('preflight reports missing courses, centers, designs and unresolvable sets', function () {
-    $spreadsheet = new Spreadsheet();
+    $spreadsheet = new Spreadsheet;
     $spreadsheet->removeSheetByIndex(0);
 
     $enr = $spreadsheet->createSheet();
@@ -277,7 +402,7 @@ it('preflight reports missing courses, centers, designs and unresolvable sets', 
     Storage::disk('local')->makeDirectory('testing');
     (new Xlsx($spreadsheet))->save(Storage::disk('local')->path($relative));
 
-    $errors = \App\Imports\Students\ImportPreflight::check(Storage::disk('local')->path($relative));
+    $errors = ImportPreflight::check(Storage::disk('local')->path($relative));
     Storage::disk('local')->delete($relative);
 
     $text = implode(' | ', $errors);

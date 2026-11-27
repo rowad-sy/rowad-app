@@ -15,7 +15,7 @@ class EnrollmentsSheet extends BaseSheetExport
     {
         return [
             'student_code', 'course_name_ar', 'period_name_ar',
-            'enrollment_date', 'status', 'grade', 'is_certificate_eligible',
+            'enrollment_date', 'status', 'grade', 'is_certificate_eligible', 'signatory_set_name',
         ];
     }
 
@@ -31,6 +31,7 @@ class EnrollmentsSheet extends BaseSheetExport
             $row->status,
             $row->grade,
             $row->is_certificate_eligible ? 'نعم' : 'لا',
+            $row->signatorySet?->name,
         ];
     }
 }

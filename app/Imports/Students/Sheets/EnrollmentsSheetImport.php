@@ -6,6 +6,7 @@ use App\Imports\Students\StudentFullImport;
 use App\Models\Admin\Student\Course;
 use App\Models\Admin\Student\Period;
 use App\Models\Admin\Student\StudentEnrollment;
+use Carbon\Carbon;
 use Illuminate\Support\Collection;
 use Maatwebsite\Excel\Concerns\ToCollection;
 use Maatwebsite\Excel\Concerns\WithHeadingRow;
@@ -29,34 +30,43 @@ class EnrollmentsSheetImport implements ToCollection, WithHeadingRow, WithTitle
     {
         foreach ($rows as $row) {
             $studentCode = $row['student_code'] ?? null;
-            if (!$studentCode || !isset($this->parent->studentMap[$studentCode])) continue;
+            if (! $studentCode || ! isset($this->parent->studentMap[$studentCode])) {
+                continue;
+            }
 
             $course = null;
-            if (!empty($row['course_name_ar'])) {
+            if (! empty($row['course_name_ar'])) {
                 $course = Course::where('name_ar', $row['course_name_ar'])->first();
             }
 
             $period = null;
-            if (!empty($row['period_name_ar'])) {
+            if (! empty($row['period_name_ar'])) {
                 $period = Period::where('name_ar', $row['period_name_ar'])->first();
             }
 
             // course_id هو NOT NULL في الجدول — تخطّي الصف بدل الانكسار إذا كان المقرر غير موجود
-            if (!$course) {
+            if (! $course) {
                 continue;
             }
 
-            // Skip if enrollment already exists for this student + course + period
-            $exists = StudentEnrollment::where('student_id', $this->parent->studentMap[$studentCode])
+            $signatorySetId = $this->parent->resolveSetId($row['signatory_set_name'] ?? null);
+
+            $enrollment = StudentEnrollment::where('student_id', $this->parent->studentMap[$studentCode])
                 ->where('course_id', $course?->id)
                 ->where('period_id', $period?->id)
-                ->exists();
+                ->first();
 
-            if (!$exists) {
+            if ($enrollment) {
+                // Re-imports can add/fix the signatory mapping without duplicating enrollment.
+                if ($signatorySetId && $enrollment->signatory_set_id !== $signatorySetId) {
+                    $enrollment->update(['signatory_set_id' => $signatorySetId]);
+                }
+            } else {
                 StudentEnrollment::create([
                     'student_id' => $this->parent->studentMap[$studentCode],
                     'course_id' => $course?->id,
                     'period_id' => $period?->id,
+                    'signatory_set_id' => $signatorySetId,
                     'enrollment_date' => $this->resolveDate($row['enrollment_date'] ?? null, $period),
                     'status' => $row['status'] ?? 'enrolled',
                     'grade' => $row['grade'] ?? null,
@@ -96,13 +106,15 @@ class EnrollmentsSheetImport implements ToCollection, WithHeadingRow, WithTitle
         if (is_numeric($value)) {
             $num = (float) $value;
             if ($num > 30000 && $num < 60000) {
-                return \Carbon\Carbon::create(1899, 12, 30)->addDays(floor($num))->format('Y-m-d');
+                return Carbon::create(1899, 12, 30)->addDays(floor($num))->format('Y-m-d');
             }
+
             return null;
         }
 
         try {
-            $parsed = \Carbon\Carbon::parse(trim((string) $value));
+            $parsed = Carbon::parse(trim((string) $value));
+
             return $parsed->isValid() ? $parsed->format('Y-m-d') : null;
         } catch (\Exception $e) {
             return null;

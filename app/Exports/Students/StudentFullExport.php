@@ -2,11 +2,11 @@
 
 namespace App\Exports\Students;
 
-use App\Exports\Students\Sheets\StudentsSheet;
-use App\Exports\Students\Sheets\EnrollmentsSheet;
 use App\Exports\Students\Sheets\CertificatesSheet;
-use App\Exports\Students\Sheets\SignersSheet;
+use App\Exports\Students\Sheets\EnrollmentsSheet;
 use App\Exports\Students\Sheets\SignatorySetsSheet;
+use App\Exports\Students\Sheets\SignersSheet;
+use App\Exports\Students\Sheets\StudentsSheet;
 use App\Models\Admin\Student\CertificateSignatorySet;
 use App\Models\Admin\Student\CertificateSigner;
 use App\Models\Admin\Student\Student;
@@ -20,7 +20,7 @@ class StudentFullExport implements WithMultipleSheets
     public function __construct(?array $ids = null)
     {
         $query = Student::with([
-            'center', 'projects', 'enrollments.course', 'enrollments.period',
+            'center', 'projects', 'enrollments.course', 'enrollments.period', 'enrollments.signatorySet',
             'certificates.design', 'certificates.enrollment.course', 'certificates.enrollment.period',
             'certificates.signatorySet.instructorSigner', 'certificates.signatorySet.centerManagerSigner',
             'certificates.signatorySet.projectManagerSigner',

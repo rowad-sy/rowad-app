@@ -11,6 +11,7 @@ use App\Models\Admin\Student\Course;
 use App\Models\Admin\Student\Period;
 use App\Models\Admin\Student\Student;
 use App\Models\Admin\Student\StudentEnrollment;
+use Carbon\Carbon;
 use Illuminate\Support\Collection;
 use Maatwebsite\Excel\Concerns\ToCollection;
 use Maatwebsite\Excel\Concerns\WithHeadingRow;
@@ -36,24 +37,24 @@ class CertificatesSheetImport implements ToCollection, WithHeadingRow, WithTitle
     {
         foreach ($rows as $row) {
             $studentCode = $row['student_code'] ?? null;
-            if (!$studentCode || !isset($this->parent->studentMap[$studentCode])) {
+            if (! $studentCode || ! isset($this->parent->studentMap[$studentCode])) {
                 continue;
             }
             $studentId = $this->parent->studentMap[$studentCode];
 
             $design = null;
-            if (!empty($row['design_name'])) {
+            if (! empty($row['design_name'])) {
                 $design = CertificateDesign::where('name', trim((string) $row['design_name']))->first();
             }
 
             $issueDate = $this->normalizeDate($row['issue_date'] ?? null);
-            $courseId = !empty($row['course_name_ar']) ? Course::where('name_ar', trim((string) $row['course_name_ar']))->value('id') : null;
-            $periodId = !empty($row['period_name_ar']) ? Period::where('name_ar', trim((string) $row['period_name_ar']))->value('id') : null;
+            $courseId = ! empty($row['course_name_ar']) ? Course::where('name_ar', trim((string) $row['course_name_ar']))->value('id') : null;
+            $periodId = ! empty($row['period_name_ar']) ? Period::where('name_ar', trim((string) $row['period_name_ar']))->value('id') : null;
 
             $enrollment = $this->resolveEnrollment($studentId, $courseId, $periodId);
-            $set = $this->resolveSet($row['signatory_set_name'] ?? null, $courseId, $periodId, $studentId);
+            $set = $this->resolveSet($row['signatory_set_name'] ?? null, $courseId, $periodId, $studentId, $enrollment);
 
-            $number = !empty($row['certificate_number']) ? trim((string) $row['certificate_number']) : null;
+            $number = ! empty($row['certificate_number']) ? trim((string) $row['certificate_number']) : null;
 
             // للشهادات الموجودة: لا نحدّث إلا ما ورد في الملف فعلياً (حتى لا نمسح قيماً صحيحة)
             $updates = array_filter([
@@ -61,7 +62,7 @@ class CertificatesSheetImport implements ToCollection, WithHeadingRow, WithTitle
                 'enrollment_id' => $enrollment?->id,
                 'signatory_set_id' => $set?->id,
                 'issue_date' => $issueDate,
-            ], fn($v) => $v !== null);
+            ], fn ($v) => $v !== null);
             if (isset($row['is_verified']) && $row['is_verified'] !== '') {
                 $updates['is_verified'] = $this->parseBool($row['is_verified']);
             }
@@ -82,14 +83,16 @@ class CertificatesSheetImport implements ToCollection, WithHeadingRow, WithTitle
                         $existing->update($updates);
                         $this->parent->certificatesUpdated++;
                     }
+
                     continue;
                 }
 
                 Certificate::create(array_merge($attributes, [
                     'certificate_number' => $number,
-                    'barcode_hash' => hash('sha256', $studentId . $number . ($enrollment?->id ?? '') . config('app.key')),
+                    'barcode_hash' => hash('sha256', $studentId.$number.($enrollment?->id ?? '').config('app.key')),
                 ]));
                 $this->parent->certificatesCreated++;
+
                 continue;
             }
 
@@ -98,7 +101,7 @@ class CertificatesSheetImport implements ToCollection, WithHeadingRow, WithTitle
             $certNumber = CertificateNumberSequence::nextNumber($year);
             Certificate::create(array_merge($attributes, [
                 'certificate_number' => $certNumber,
-                'barcode_hash' => hash('sha256', $studentId . $certNumber . ($enrollment?->id ?? '') . config('app.key')),
+                'barcode_hash' => hash('sha256', $studentId.$certNumber.($enrollment?->id ?? '').config('app.key')),
             ]));
             $this->parent->certificatesCreated++;
         }
@@ -106,7 +109,7 @@ class CertificatesSheetImport implements ToCollection, WithHeadingRow, WithTitle
 
     private function resolveEnrollment(int $studentId, ?int $courseId, ?int $periodId): ?StudentEnrollment
     {
-        if (!$courseId) {
+        if (! $courseId) {
             return null;
         }
 
@@ -115,18 +118,27 @@ class CertificatesSheetImport implements ToCollection, WithHeadingRow, WithTitle
         return $periodId ? $query->where('period_id', $periodId)->first() : $query->first();
     }
 
-    private function resolveSet(mixed $name, ?int $courseId, ?int $periodId, int $studentId): ?CertificateSignatorySet
-    {
+    private function resolveSet(
+        mixed $name,
+        ?int $courseId,
+        ?int $periodId,
+        int $studentId,
+        ?StudentEnrollment $enrollment,
+    ): ?CertificateSignatorySet {
         $byName = $this->parent->resolveSetId(is_string($name) ? $name : null);
         if ($byName) {
             return CertificateSignatorySet::find($byName);
         }
 
-        if (!$courseId) {
+        if ($enrollment?->signatorySet) {
+            return $enrollment->signatorySet;
+        }
+
+        if (! $courseId) {
             return null;
         }
 
-        if (!array_key_exists($studentId, $this->studentCenterCache)) {
+        if (! array_key_exists($studentId, $this->studentCenterCache)) {
             $this->studentCenterCache[$studentId] = Student::where('id', $studentId)->value('center_id');
         }
 
@@ -157,13 +169,15 @@ class CertificatesSheetImport implements ToCollection, WithHeadingRow, WithTitle
         if (is_numeric($value)) {
             $num = (float) $value;
             if ($num > 30000 && $num < 60000) {
-                return \Carbon\Carbon::create(1899, 12, 30)->addDays(floor($num))->format('Y-m-d');
+                return Carbon::create(1899, 12, 30)->addDays(floor($num))->format('Y-m-d');
             }
+
             return null;
         }
 
         try {
-            $parsed = \Carbon\Carbon::parse(trim((string) $value));
+            $parsed = Carbon::parse(trim((string) $value));
+
             return $parsed->isValid() ? $parsed->format('Y-m-d') : null;
         } catch (\Exception $e) {
             return null;

@@ -5,11 +5,11 @@ namespace App\Http\Controllers\Admin\Student;
 use App\Http\Controllers\Controller;
 use App\Models\Admin\Student\Certificate;
 use App\Models\Admin\Student\CertificateDesign;
+use App\Models\Admin\Student\CertificateNumberSequence;
 use App\Models\Admin\Student\CertificateSignatorySet;
 use App\Models\Admin\Student\Course;
 use App\Models\Admin\Student\Period;
 use App\Models\Admin\Student\Student;
-use App\Models\Admin\Student\CertificateNumberSequence;
 use App\Models\Admin\Student\StudentEnrollment;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -36,10 +36,10 @@ class CertificateController extends Controller
         $showCancelled = $request->input('show_cancelled');
         $certificates = Certificate::with(['student', 'design'])
             ->whereHas('student')
-            ->when(!$showCancelled, fn($q) => $q->whereNull('cancelled_at'))
-            ->when($search, fn($q, $v) => $q->whereHas('student', fn($sq) => $sq->where('first_name_ar', 'like', "%{$v}%")->orWhere('student_code', 'like', "%{$v}%"))
+            ->when(! $showCancelled, fn ($q) => $q->whereNull('cancelled_at'))
+            ->when($search, fn ($q, $v) => $q->whereHas('student', fn ($sq) => $sq->where('first_name_ar', 'like', "%{$v}%")->orWhere('student_code', 'like', "%{$v}%"))
                 ->orWhere('certificate_number', 'like', "%{$v}%"))
-            ->when($designId, fn($q, $v) => $q->where('design_id', $v))
+            ->when($designId, fn ($q, $v) => $q->where('design_id', $v))
             ->orderBy('id', 'desc')
             ->paginate($perPage)
             ->appends($request->only(['search', 'per_page', 'design_id', 'show_cancelled']));
@@ -59,9 +59,9 @@ class CertificateController extends Controller
         $perPage = (int) $request->input('per_page', 12);
 
         $designs = CertificateDesign::with('course')->withCount('certificates')
-            ->when($search, fn($q, $v) => $q->where('name', 'like', "%{$v}%"))
-            ->when($courseId, fn($q, $v) => $q->where('course_id', $v))
-            ->when($year, fn($q, $v) => $q->where('year', $v))
+            ->when($search, fn ($q, $v) => $q->where('name', 'like', "%{$v}%"))
+            ->when($courseId, fn ($q, $v) => $q->where('course_id', $v))
+            ->when($year, fn ($q, $v) => $q->where('year', $v))
             ->orderBy('id', 'desc')
             ->paginate($perPage)
             ->appends($request->only(['search', 'course_id', 'year', 'per_page']));
@@ -113,7 +113,7 @@ class CertificateController extends Controller
         ]);
 
         $fieldsConfig = json_decode($validated['fields_config'], true);
-        $signaturesConfig = !empty($validated['signatures_config']) ? json_decode($validated['signatures_config'], true) : null;
+        $signaturesConfig = ! empty($validated['signatures_config']) ? json_decode($validated['signatures_config'], true) : null;
 
         $data = [
             'name' => $validated['name'],
@@ -136,7 +136,7 @@ class CertificateController extends Controller
         // If students are provided, go to issue step
         $raw = $request->input('student_ids', []);
         $studentIds = is_string($raw) ? json_decode($raw, true) ?? [] : $raw;
-        if (!empty($studentIds)) {
+        if (! empty($studentIds)) {
             return redirect()->route('admin.students.certificates.issue', [
                 'design_id' => $design->id,
                 'student_ids' => $studentIds,
@@ -168,7 +168,7 @@ class CertificateController extends Controller
             'name' => $validated['name'],
             'course_id' => $validated['course_id'],
             'fields_config' => json_decode($validated['fields_config'], true),
-            'signatures_config' => !empty($validated['signatures_config']) ? json_decode($validated['signatures_config'], true) : null,
+            'signatures_config' => ! empty($validated['signatures_config']) ? json_decode($validated['signatures_config'], true) : null,
             'font_family' => $validated['font_family'] ?? null,
             'year' => $validated['year'],
         ];
@@ -197,7 +197,7 @@ class CertificateController extends Controller
         foreach ($signatures as $i => $sig) {
             $fieldName = "signature_image_{$i}";
             if ($request->hasFile($fieldName)) {
-                if (!empty($sig['image_path'])) {
+                if (! empty($sig['image_path'])) {
                     Storage::disk('public')->delete($sig['image_path']);
                 }
                 $signatures[$i]['image_path'] = $request->file($fieldName)->store('certificates/signatures', 'public');
@@ -217,19 +217,19 @@ class CertificateController extends Controller
         $design = CertificateDesign::findOrFail($id);
 
         $new = $design->replicate();
-        $new->name = $design->name . ' (نسخة)';
+        $new->name = $design->name.' (نسخة)';
 
         if ($design->template_image && Storage::disk('public')->exists($design->template_image)) {
             $ext = pathinfo($design->template_image, PATHINFO_EXTENSION);
-            $new->template_image = 'certificates/templates/' . Str::uuid() . '.' . $ext;
+            $new->template_image = 'certificates/templates/'.Str::uuid().'.'.$ext;
             Storage::disk('public')->copy($design->template_image, $new->template_image);
         }
 
         $signatures = $design->signatures_config ?? [];
         foreach ($signatures as $i => $sig) {
-            if (!empty($sig['image_path']) && Storage::disk('public')->exists($sig['image_path'])) {
+            if (! empty($sig['image_path']) && Storage::disk('public')->exists($sig['image_path'])) {
                 $ext = pathinfo($sig['image_path'], PATHINFO_EXTENSION);
-                $copy = 'certificates/signatures/' . Str::uuid() . '.' . $ext;
+                $copy = 'certificates/signatures/'.Str::uuid().'.'.$ext;
                 Storage::disk('public')->copy($sig['image_path'], $copy);
                 $signatures[$i]['image_path'] = $copy;
             }
@@ -300,7 +300,7 @@ class CertificateController extends Controller
 
         $design = CertificateDesign::findOrFail($validated['design_id']);
         $students = Student::whereIn('id', $validated['student_ids'])->get();
-        $selectedSet = !empty($validated['signatory_set_id'])
+        $selectedSet = ! empty($validated['signatory_set_id'])
             ? CertificateSignatorySet::find($validated['signatory_set_id'])
             : null;
         $generated = 0;
@@ -325,30 +325,31 @@ class CertificateController extends Controller
                         ->first();
                 }
 
-                if (!$enrollment && empty($validated['course_id'])) {
+                if (! $enrollment && empty($validated['course_id'])) {
                     $studentEnrollments = $student->enrollments()->get();
                     $enrollment = $studentEnrollments->count() === 1 ? $studentEnrollments->first() : null;
                 }
 
-                // تراتبية المجموعة: اختيار يدوي ← توارث من شهادة سابقة للطالب ← حل تلقائي فريد
+                // تراتبية المجموعة: اختيار يدوي ← مجموعة تسجيل الطالب ← شهادة سابقة ← حل تلقائي فريد
                 $inheritedSetId = Certificate::where('student_id', $student->id)
                     ->whereNotNull('signatory_set_id')
                     ->latest('id')
                     ->value('signatory_set_id');
 
                 $set = $selectedSet
+                    ?? $enrollment?->signatorySet
                     ?? ($inheritedSetId ? CertificateSignatorySet::find($inheritedSetId) : null)
                     ?? CertificateSignatorySet::resolve(
-                        $validated['course_id'] ?? null,
+                        $validated['course_id'] ?? $enrollment?->course_id,
                         $validated['period_id'] ?? $enrollment?->period_id,
                         $student->center_id,
                     );
 
-                if (!$set) {
+                if (! $set) {
                     $unresolvedCount++;
                 }
 
-                $hash = hash('sha256', $student->id . $certNumber . ($enrollment?->id ?? '') . config('app.key'));
+                $hash = hash('sha256', $student->id.$certNumber.($enrollment?->id ?? '').config('app.key'));
 
                 $cert = Certificate::create([
                     'certificate_number' => $certNumber,
@@ -367,7 +368,8 @@ class CertificateController extends Controller
             DB::commit();
         } catch (\Exception $e) {
             DB::rollBack();
-            return redirect()->back()->with('error', 'فشل إصدار الشهادات: ' . $e->getMessage());
+
+            return redirect()->back()->with('error', 'فشل إصدار الشهادات: '.$e->getMessage());
         }
 
         $successMessage = "تم إصدار {$generated} شهادة بنجاح";
@@ -428,11 +430,11 @@ class CertificateController extends Controller
             ->whereNull('cancelled_at')
             ->first();
 
-        if (!$certificate) {
+        if (! $certificate) {
             abort(404, 'الشهادة غير موجودة أو تم إلغاؤها');
         }
 
-        if (!$certificate->is_verified) {
+        if (! $certificate->is_verified) {
             $certificate->update([
                 'is_verified' => true,
                 'verified_at' => now(),
@@ -458,6 +460,6 @@ class CertificateController extends Controller
         $certificate->update(['cancelled_at' => now()]);
 
         return redirect()->route('admin.students.certificates.index')
-            ->with('success', 'تم إلغاء الشهادة رقم ' . $certificate->certificate_number);
+            ->with('success', 'تم إلغاء الشهادة رقم '.$certificate->certificate_number);
     }
 }
