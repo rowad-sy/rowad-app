@@ -1,5 +1,6 @@
 <?php
 
+use App\Models\Admin\Group;
 use App\Models\Admin\MonthlyReports\MonthlyReport;
 use App\Models\Admin\MonthlyReports\MonthlyReportTemplate;
 use App\Models\Admin\Permission;
@@ -27,10 +28,34 @@ function refGrantEdit(User $user, string $model): void
     ]);
 }
 
+function refMakeProjectsManager(User $user, string $model): void
+{
+    $role = Group::firstOrCreate(
+        ['role_key' => Group::ROLE_PROJECTS_MANAGER],
+        ['name' => 'مدير المشاريع', 'kind' => Group::KIND_ROLE],
+    );
+    Permission::create([
+        'group_id' => $role->id,
+        'model_names' => [$model],
+        'can_view' => true,
+        'can_edit' => true,
+    ]);
+    $role->users()->syncWithoutDetaching([$user->id]);
+}
+
+function refMakeProjectManager(User $user): void
+{
+    $role = Group::firstOrCreate(
+        ['role_key' => Group::ROLE_PROJECT_MANAGER],
+        ['name' => 'مدير المشروع', 'kind' => Group::KIND_ROLE],
+    );
+    $role->users()->syncWithoutDetaching([$user->id]);
+}
+
 function refTpl(): AnnexTemplate
 {
     return AnnexTemplate::create([
-        'key' => 'ref-tpl-' . uniqid(),
+        'key' => 'ref-tpl-'.uniqid(),
         'title_ar' => 'قالب الإحالة',
         'version' => 1,
         'default_page_count' => 1,
@@ -58,7 +83,7 @@ function refDoc(User $creator, ?int $assignedTo = null, string $status = 'draft'
 function refMonthlyDoc(User $creator, ?int $assignedTo = null, string $status = 'draft'): MonthlyReport
 {
     $template = MonthlyReportTemplate::create([
-        'key' => 'ref-mr-' . uniqid(),
+        'key' => 'ref-mr-'.uniqid(),
         'title_ar' => 'قالب تقرير الإحالة',
         'version' => 1,
         'default_page_count' => 1,
@@ -82,35 +107,69 @@ function refMonthlyDoc(User $creator, ?int $assignedTo = null, string $status = 
     return $report;
 }
 
-it('requires choosing a reviewer before submitting a document', function () {
+it('requires a configured projects-manager role before submitting a document', function () {
     $creator = refEmployee();
     refGrantEdit($creator, AnnexDocument::class);
+    refMakeProjectManager($creator);
     $document = refDoc($creator);
 
     $this->actingAs($creator)
         ->post(route('admin.project-docs.documents.submit', $document))
-        ->assertSessionHasErrors('reviewer_id');
+        ->assertSessionHasErrors('role_assignment');
 
     expect($document->refresh()->status)->toBe('draft')
         ->and($document->assigned_to)->toBeNull();
 });
 
-it('assigns the selected reviewer on submit', function () {
+it('submits a document directly to the projects-manager role', function () {
     $creator = refEmployee();
     refGrantEdit($creator, AnnexDocument::class);
+    refMakeProjectManager($creator);
     $reviewer = refEmployee();
+    refMakeProjectsManager($reviewer, AnnexDocument::class);
     $document = refDoc($creator);
 
     $this->actingAs($creator)
-        ->post(route('admin.project-docs.documents.submit', $document), [
-            'reviewer_id' => $reviewer->id,
-        ])
+        ->get(route('admin.project-docs.documents.show', $document))
+        ->assertOk()
+        ->assertSee('إحالة إلى مدير المشاريع')
+        ->assertDontSee('name="reviewer_id"', false);
+
+    $this->actingAs($reviewer)
+        ->get(route('admin.project-docs.documents.show', $document))
+        ->assertForbidden();
+    $this->actingAs($reviewer)
+        ->get(route('admin.project-docs.documents.index'))
+        ->assertOk()
+        ->assertDontSee('وثيقة إحالة');
+    $this->actingAs($reviewer)
+        ->post(route('admin.project-docs.documents.submit', $document))
+        ->assertForbidden();
+
+    $this->actingAs($creator)
+        ->post(route('admin.project-docs.documents.submit', $document))
         ->assertSessionHasNoErrors();
 
     $document->refresh();
     expect($document->status)->toBe('under_review')
-        ->and($document->assigned_to)->toBe($reviewer->id)
+        ->and($document->assigned_to)->toBeNull()
+        ->and($document->review_role_key)->toBe(Group::ROLE_PROJECTS_MANAGER)
         ->and($document->blocks()->where('locked', true)->count())->toBe(1);
+    $this->actingAs($reviewer)
+        ->get(route('admin.project-docs.documents.index'))
+        ->assertOk()
+        ->assertSee('وثيقة إحالة');
+
+    $this->actingAs($reviewer)
+        ->get(route('admin.project-docs.documents.show', $document))
+        ->assertOk()
+        ->assertSee('name="action" value="approve"', false)
+        ->assertSee('name="action" value="reject"', false)
+        ->assertSee('اعتماد الوثيقة نهائياً');
+    $this->actingAs($reviewer)->post(route('admin.project-docs.documents.signoff', $document), [
+        'action' => 'approve',
+    ])->assertRedirect();
+    expect($document->refresh()->status)->toBe('approved');
 });
 
 it('blocks approve, reject and comment for editors who are not the referred reviewer', function () {
@@ -249,11 +308,11 @@ it('clears the referral when a rejected document is reopened', function () {
         ->and($document->assigned_to)->toBeNull();
 });
 
-it('lists every user in the referral dropdown on the document page', function () {
+it('keeps legacy individual referrals available for reassignment', function () {
     $creator = refEmployee();
     refGrantEdit($creator, AnnexDocument::class);
     $noPermissionUser = User::factory()->create(['name' => 'مستخدم بلا صلاحيات', 'must_change_password' => false]);
-    $document = refDoc($creator);
+    $document = refDoc($creator, $creator->id, 'under_review');
 
     $this->actingAs($creator)
         ->get(route('admin.project-docs.documents.show', $document))
@@ -267,24 +326,40 @@ it('applies the referral rule to monthly reports as well', function () {
     $reviewer = refEmployee();
     $other = refEmployee();
     refGrantEdit($creator, MonthlyReport::class);
+    refMakeProjectManager($creator);
     refGrantEdit($reviewer, MonthlyReport::class);
     refGrantEdit($other, MonthlyReport::class);
+    refMakeProjectsManager($reviewer, MonthlyReport::class);
 
     $report = refMonthlyDoc($creator);
 
-    // إرسال بلا مُحال → مرفوض
+    $this->actingAs($reviewer)
+        ->get(route('admin.monthly-reports.show', $report))
+        ->assertForbidden();
+    $this->actingAs($reviewer)
+        ->get(route('admin.monthly-reports.index'))
+        ->assertOk()
+        ->assertDontSee('تقرير إحالة');
+    $this->actingAs($reviewer)
+        ->post(route('admin.monthly-reports.submit', $report))
+        ->assertForbidden();
+
+    $this->actingAs($creator)
+        ->get(route('admin.monthly-reports.show', $report))
+        ->assertOk()
+        ->assertSee('إحالة إلى مدير المشاريع')
+        ->assertDontSee('name="reviewer_id"', false);
+
+    // الإحالة المباشرة إلى الدور تتطلب وجود مدير مشاريع مخول.
     $this->actingAs($creator)
         ->post(route('admin.monthly-reports.submit', $report))
-        ->assertSessionHasErrors('reviewer_id');
-    expect($report->refresh()->status)->toBe('draft');
-
-    // إرسال مع مُحال
-    $this->actingAs($creator)
-        ->post(route('admin.monthly-reports.submit', $report), [
-            'reviewer_id' => $reviewer->id,
-        ])
         ->assertSessionHasNoErrors();
-    expect($report->refresh()->assigned_to)->toBe($reviewer->id);
+    expect($report->refresh()->assigned_to)->toBeNull()
+        ->and($report->review_role_key)->toBe(Group::ROLE_PROJECTS_MANAGER);
+    $this->actingAs($reviewer)
+        ->get(route('admin.monthly-reports.index'))
+        ->assertOk()
+        ->assertSee('تقرير إحالة');
 
     // غير المُحال إليه لا يعتمد ولا يعلق
     $this->actingAs($other)
@@ -295,6 +370,12 @@ it('applies the referral rule to monthly reports as well', function () {
     expect($report->refresh()->status)->toBe('under_review');
 
     // المُحال إليه يعتمد
+    $this->actingAs($reviewer)
+        ->get(route('admin.monthly-reports.show', $report))
+        ->assertOk()
+        ->assertSee('name="action" value="approve"', false)
+        ->assertSee('name="action" value="reject"', false)
+        ->assertSee('اعتماد التقرير نهائياً');
     $this->actingAs($reviewer)
         ->post(route('admin.monthly-reports.signoff', $report), [
             'action' => 'approve',
@@ -324,4 +405,45 @@ it('keeps commenting open for editors on drafts but closes it for others during 
         ])
         ->assertSessionHas('error');
     expect($underReview->refresh()->signoffs)->toHaveCount(0);
+});
+
+it('hides unsubmitted document changes from the projects-manager dashboard until referral', function () {
+    $creator = refEmployee();
+    $manager = refEmployee();
+    refGrantEdit($creator, AnnexDocument::class);
+    refMakeProjectsManager($manager, AnnexDocument::class);
+    Permission::create([
+        'user_id' => $manager->id,
+        'model_names' => ['page:admin.projects-manager.dashboard'],
+        'can_view' => true,
+    ]);
+
+    $document = refDoc($creator, null, 'draft');
+    $document->workflowActions()->create([
+        'action' => 'update',
+        'from_user_id' => $creator->id,
+        'note' => 'تحديث داخل المسودة',
+        'status' => 'draft',
+    ]);
+
+    $this->actingAs($manager)
+        ->get('/admin/projects-manager')
+        ->assertOk()
+        ->assertDontSee('وثيقة إحالة');
+
+    $document->update([
+        'status' => 'under_review',
+        'review_role_key' => Group::ROLE_PROJECTS_MANAGER,
+    ]);
+    $document->workflowActions()->create([
+        'action' => 'submit',
+        'from_user_id' => $creator->id,
+        'note' => 'أُحيلت إلى مدير المشاريع',
+        'status' => 'under_review',
+    ]);
+
+    $this->actingAs($manager)
+        ->get('/admin/projects-manager')
+        ->assertOk()
+        ->assertSee('وثيقة إحالة');
 });

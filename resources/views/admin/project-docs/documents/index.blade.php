@@ -333,14 +333,14 @@
                                 @endif
 
                                 @canPermission('App\Models\Admin\ProjectDocs\AnnexDocument', 'delete')
-                                    @if ($model->status === 'draft')
-                                        <form method="POST" action="{{ route('admin.project-docs.documents.destroy', $model) }}" class="d-inline"
-                                              onsubmit="return confirm('حذف الوثيقة نهائياً؟')">
-                                            @csrf @method('DELETE')
-                                            <button class="btn btn-sm btn-outline-danger" title="حذف المسودة" aria-label="حذف"><i class="bi bi-trash" aria-hidden="true"></i></button>
-                                        </form>
-                    @endcanPermission
-                                @endif
+                                    @if (auth()->user()->type === 'super-admin' || in_array($model->status, ['draft', 'rejected'], true))
+                                    <form method="POST" action="{{ route('admin.project-docs.documents.destroy', $model) }}" class="d-inline"
+                                          onsubmit="return confirm('هل أنت متأكد من حذف هذه الوثيقة نهائياً؟')">
+                                        @csrf @method('DELETE')
+                                        <button class="btn btn-sm btn-outline-danger" title="حذف الوثيقة" aria-label="حذف"><i class="bi bi-trash" aria-hidden="true"></i></button>
+                                    </form>
+                                    @endif
+                                @endcanPermission
 
                             {{-- ===== ملف أرشيف مستقل ===== --}}
                             @else

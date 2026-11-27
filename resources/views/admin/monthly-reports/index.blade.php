@@ -95,6 +95,18 @@
                             </button>
                         </form>
                         @endcanPermission
+                        @canPermission('App\Models\Admin\MonthlyReports\MonthlyReport', 'delete')
+                        @if (auth()->user()->type === 'super-admin' || in_array($report->status, ['draft', 'rejected'], true))
+                        <form method="POST" action="{{ route('admin.monthly-reports.destroy', $report) }}" class="d-inline"
+                              onsubmit="return confirm('هل أنت متأكد من حذف هذا التقرير نهائياً؟')">
+                            @csrf
+                            @method('DELETE')
+                            <button class="btn btn-sm btn-outline-danger" title="حذف التقرير" aria-label="حذف">
+                                <i class="bi bi-trash" aria-hidden="true"></i>
+                            </button>
+                        </form>
+                        @endif
+                        @endcanPermission
                     </td>
                 </tr>
                 @empty

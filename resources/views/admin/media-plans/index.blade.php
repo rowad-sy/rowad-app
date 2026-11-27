@@ -6,6 +6,14 @@
 <x-page-header :title="'الخطة الإعلامية'" :description="'خطط الإعلام الشهرية وفعاليات التغطية'"
                :breadcrumb="[['label' => 'المشاريع'], ['label' => 'الخطة الإعلامية']]">
     <div class="d-flex gap-2">
+        <a href="{{ route('admin.media-plans.calendar') }}" class="btn btn-outline-primary">
+            <i class="bi bi-calendar-month me-1"></i> التقويم الشهري
+        </a>
+        @canPermission('page:admin.media-plans.planner', 'view')
+        <a href="{{ route('admin.media-plans.planner') }}" class="btn btn-outline-success">
+            <i class="bi bi-calendar2-plus me-1"></i> إنشاء من التقويم (تجريبي)
+        </a>
+        @endcanPermission
         <a href="{{ route('admin.media-plans.help') }}" class="btn btn-outline-info">
             <i class="bi bi-question-circle me-1"></i> معلومات ونصائح
         </a>
@@ -80,7 +88,7 @@
                     <tr>
                         <td>{{ $plan->id }}</td>
                         <td>{{ $plan->month_date->locale('ar')->translatedFormat('F Y') }}</td>
-                        <td>{{ $plan->center?->name ?? '—' }}</td>
+                        <td>{{ $plan->centers->isNotEmpty() ? $plan->centers->pluck('name')->join('، ') : ($plan->center?->name ?? '—') }}</td>
                         <td>{{ $plan->project?->name ?? '—' }}</td>
                         <td>
                             <span class="badge {{ $plan->events_count > 0 ? 'bg-primary' : 'bg-secondary' }}">
@@ -91,7 +99,8 @@
                             @php
                                 $stTone = match ($plan->status) {
                                     'executed' => 'success', 'rejected' => 'danger',
-                                    'review', 'pm2_review' => 'warning',
+                                    'review', 'pm2_review', 'simple_review' => 'warning',
+                                    'simple_draft' => 'secondary',
                                     default => 'info',
                                 };
                             @endphp
@@ -103,9 +112,13 @@
                             <a href="{{ route('admin.media-plans.show', $plan) }}" class="btn btn-sm btn-outline-info" aria-label="عرض" title="عرض"><i class="bi bi-eye" aria-hidden="true"></i></a>
                             <a href="{{ route('admin.media-plans.print', $plan) }}" class="btn btn-sm btn-outline-dark" target="_blank" aria-label="طباعة" title="طباعة / PDF"><i class="bi bi-printer" aria-hidden="true"></i></a>
                             <a href="{{ route('admin.media-plans.export', $plan) }}" class="btn btn-sm btn-outline-success" aria-label="تصدير" title="تصدير Excel"><i class="bi bi-file-earmark-spreadsheet" aria-hidden="true"></i></a>
-                            @canPermission('App\Models\Admin\MediaPlan', 'edit')
-                            <a href="{{ route('admin.media-plans.edit', $plan) }}" class="btn btn-sm btn-outline-primary" aria-label="تعديل" title="تعديل"><i class="bi bi-pencil" aria-hidden="true"></i></a>
-                            @endcanPermission
+                            @if ($plan->isSimple() && in_array($plan->status, ['simple_draft', 'simple_review'], true) && (int) $plan->created_by === (int) auth()->id())
+                                <a href="{{ route('admin.media-plans.edit', $plan) }}" class="btn btn-sm btn-outline-primary" aria-label="تعديل" title="تعديل"><i class="bi bi-pencil" aria-hidden="true"></i></a>
+                            @elseif (! $plan->isSimple())
+                                @canPermission('App\Models\Admin\MediaPlan', 'edit')
+                                <a href="{{ route('admin.media-plans.edit', $plan) }}" class="btn btn-sm btn-outline-primary" aria-label="تعديل" title="تعديل"><i class="bi bi-pencil" aria-hidden="true"></i></a>
+                                @endcanPermission
+                            @endif
                             <x-audit-history :model="'App\Models\Admin\MediaPlan'" :model-id="$plan->id" />
                             @canPermission('App\Models\Admin\MediaPlan', 'delete')
                             <form method="POST" action="{{ route('admin.media-plans.destroy', $plan) }}" class="d-inline" onsubmit="return confirm('هل أنت متأكد؟')">

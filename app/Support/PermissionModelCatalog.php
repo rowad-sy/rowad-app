@@ -70,6 +70,7 @@ class PermissionModelCatalog
                 'App\Models\Admin\ProjectPath' => 'المسارات',
                 'page:admin.project-manager.dashboard' => 'لوحة مدير المشروع',
                 'page:admin.project-officer.dashboard' => 'لوحة مسؤول المشروع',
+                'page:admin.media-plans.planner' => 'إنشاء خطة إعلامية من التقويم (تجريبي)',
             ],
             'العلاج الفيزيائي' => [
                 'App\Models\Admin\Physiotherapy\PhysioRoom' => 'غرف العلاج الفيزيائي',

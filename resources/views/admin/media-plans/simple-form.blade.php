@@ -6,7 +6,8 @@
 @php
     $isEditing = isset($plan);
     $oldEvents = old('events');
-    $selectedCenterId = $isEditing ? $plan->center_id : ($defaultCenterId ?? null);
+    $selectedCenterIds = old('center_ids', $isEditing ? $plan->centerIds() : array_filter([$defaultCenterId]));
+    $selectedCenterIds = array_map('intval', $selectedCenterIds ?: []);
     $selectedProjectId = $isEditing ? $plan->project_id : ($defaultProjectId ?? null);
     $entries = is_array($oldEvents) && count($oldEvents)
         ? collect($oldEvents)->map(fn ($event) => (object) $event)
@@ -30,16 +31,6 @@
                 @error('month_date') <div class="invalid-feedback">{{ $message }}</div> @enderror
             </div>
             <div class="col-md-4">
-                <label class="form-label">المركز <span class="text-danger">*</span></label>
-                <select name="center_id" class="form-select @error('center_id') is-invalid @enderror" required>
-                    <option value="">— اختر المركز —</option>
-                    @foreach ($centers as $center)
-                        <option value="{{ $center->id }}" @selected((int) old('center_id', $selectedCenterId ?? 0) === $center->id)>{{ $center->name }}</option>
-                    @endforeach
-                </select>
-                @error('center_id') <div class="invalid-feedback d-block">{{ $message }}</div> @enderror
-            </div>
-            <div class="col-md-4">
                 <label class="form-label">المشروع</label>
                 <select name="project_id" class="form-select @error('project_id') is-invalid @enderror">
                     <option value="">— غير مرتبط بمشروع محدد —</option>
@@ -48,6 +39,20 @@
                     @endforeach
                 </select>
                 @error('project_id') <div class="invalid-feedback">{{ $message }}</div> @enderror
+            </div>
+            <div class="col-12">
+                <label class="form-label">مراكز الحزمة <span class="text-danger">*</span></label>
+                <div class="d-flex flex-wrap gap-2 p-3 border rounded bg-light">
+                    @foreach ($centers as $center)
+                        <label class="form-check form-check-inline mb-0 px-2 py-1 border rounded bg-white">
+                            <input class="form-check-input center-choice" type="checkbox" name="center_ids[]" value="{{ $center->id }}"
+                                   @checked(in_array($center->id, $selectedCenterIds, true))>
+                            <span class="form-check-label">{{ $center->name }}</span>
+                        </label>
+                    @endforeach
+                </div>
+                @error('center_ids') <div class="text-danger small mt-1">{{ $message }}</div> @enderror
+                <div class="form-text">اختر المراكز التي ستتضمنها الحزمة، ثم حدد مركز كل فعالية في بطاقتها.</div>
             </div>
         </div>
 
@@ -67,13 +72,16 @@
 
         <div id="simpleEventsContainer">
             @foreach ($entries as $index => $event)
-                @include('admin.media-plans._simple_event_row', ['event' => $event, 'index' => $index])
+                @include('admin.media-plans._simple_event_row', ['event' => $event, 'index' => $index, 'centers' => $centers, 'selectedCenterIds' => $selectedCenterIds])
             @endforeach
         </div>
 
         <div class="d-flex gap-2 mt-3">
-            <button type="submit" class="btn btn-primary">
-                <i class="bi bi-send me-1" aria-hidden="true"></i> {{ $isEditing ? 'حفظ التعديلات' : 'حفظ وإحالة لمدير المشاريع' }}
+            <button type="submit" name="intent" value="draft" class="btn btn-outline-primary">
+                <i class="bi bi-save me-1" aria-hidden="true"></i> حفظ كمسودة
+            </button>
+            <button type="submit" name="intent" value="submit" class="btn btn-primary">
+                <i class="bi bi-send me-1" aria-hidden="true"></i> {{ $isEditing ? 'حفظ وإحالة' : 'حفظ وإحالة لمدير المشاريع' }}
             </button>
             <a href="{{ $isEditing ? route('admin.media-plans.show', $plan) : route('admin.media-plans.index') }}" class="btn btn-outline-secondary">إلغاء</a>
         </div>
@@ -86,12 +94,14 @@
 let simpleEventIndex = {{ $entries->count() }};
 
 function simpleEventRowTemplate() {
-    return {!! json_encode(view('admin.media-plans._simple_event_row', ['event' => (object) [], 'index' => '__INDEX__'])->render()) !!};
+    return {!! json_encode(view('admin.media-plans._simple_event_row', ['event' => (object) [], 'index' => '__INDEX__', 'centers' => $centers, 'selectedCenterIds' => $selectedCenterIds])->render()) !!};
 }
 
 function addSimpleEventRow() {
     const container = document.getElementById('simpleEventsContainer');
     container.insertAdjacentHTML('beforeend', simpleEventRowTemplate().replace(/__INDEX__/g, simpleEventIndex++));
+    const selectedCenter = document.querySelector('.center-choice:checked')?.value;
+    if (selectedCenter) container.lastElementChild.querySelector('.event-center-select').value = selectedCenter;
     container.lastElementChild.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
 }
 

@@ -1557,3 +1557,22 @@ td:has(> .btn-sm) { white-space: nowrap; }
 .pc-item .status-pill { flex-shrink: 0; }
 .pc-empty { padding: 0.75rem; font-size: 0.8rem; color: var(--color-text-muted); }
 .status-pill.pc-active { box-shadow: 0 0 0 2px var(--color-primary); }
+
+/* Media-plan calendars */
+#media-plan-calendar,
+#media-plan-planner-calendar { min-height: 650px; direction: ltr; }
+.fc { font-family: 'Tajawal', sans-serif; color: var(--color-text-main); }
+.fc .fc-toolbar-title { font-size: 1.15rem; font-weight: 700; }
+.fc .fc-button { background: var(--color-primary); border-color: var(--color-primary); }
+.fc .fc-button:hover, .fc .fc-button:focus { background: var(--color-primary-dark); border-color: var(--color-primary-dark); }
+.fc .fc-button-primary:not(:disabled).fc-button-active { background: var(--color-primary-dark); border-color: var(--color-primary-dark); }
+.fc .fc-event { cursor: pointer; font-size: 0.78rem; }
+.fc .media-event-conflict { box-shadow: inset 0 0 0 2px #7f1d1d; }
+.fc .media-event-draft { border-style: dashed; }
+.fc .media-event-locked { cursor: default; }
+@media (max-width: 767px) {
+    #media-plan-calendar, #media-plan-planner-calendar { min-height: 560px; }
+    .fc .fc-toolbar { gap: 0.35rem; flex-wrap: wrap; }
+    .fc .fc-toolbar-title { font-size: 0.95rem; }
+    .fc .fc-button { padding: 0.25rem 0.4rem; font-size: 0.78rem; }
+}

@@ -19,7 +19,7 @@ class MonthlyReport extends Model
     protected $fillable = [
         'template_id', 'template_version', 'title',
         'project_id', 'period', 'status', 'page_count', 'data', 'cover_path',
-        'created_by', 'assigned_to', 'signed_at',
+        'created_by', 'assigned_to', 'review_role_key', 'signed_at',
     ];
 
     public const STATUSES = [
@@ -83,11 +83,14 @@ class MonthlyReport extends Model
         }
 
         if (is_array($value)) {
+            if (empty($value)) {
+                return false;
+            }
             if (isset($value[0]) && is_array($value[0])) {
                 return collect($value)->contains(fn ($row) => collect($row)->every(fn ($cell) => trim((string) $cell) !== ''));
             }
 
-            return collect($value)->every(fn ($v) => trim((string) $v) !== '');
+            return collect($value)->contains(fn ($v) => is_array($v) ? ! empty($v['file_path']) : trim((string) $v) !== '');
         }
 
         return trim((string) $value) !== '';
@@ -115,6 +118,7 @@ class MonthlyReport extends Model
     public function isLocked($section): bool
     {
         $block = $this->blocks->firstWhere('block_key', $section['key'] ?? null);
+
         return $block && $block->locked;
     }
 

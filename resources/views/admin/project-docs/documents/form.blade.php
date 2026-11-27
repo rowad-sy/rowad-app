@@ -94,20 +94,19 @@
 
                 {{-- ===== حقول مشتركة ===== --}}
                 <div class="mb-3">
-                    <label class="form-label">عنوان الوثيقة</label>
-                    <input type="text" name="title" class="form-control" value="{{ old('title') }}"
-                           placeholder="مثال: بطاقة مشروع معهد الرواد — الدورة الثالثة">
-                    @error('title') <div class="text-danger small">{{ $message }}</div> @enderror
-                </div>
-
-                <div class="mb-3">
-                    <label class="form-label">المشروع</label>
-                    <select name="project_id" class="form-select">
-                        <option value="">—</option>
+                    <label class="form-label">المشروع @if (auth()->user()->type !== 'super-admin')<span class="text-danger">*</span>@endif</label>
+                    <select name="project_id" class="form-select @error('project_id') is-invalid @enderror" @required(auth()->user()->type !== 'super-admin')>
+                        <option value="">{{ auth()->user()->type === 'super-admin' ? '—' : 'اختر المشروع...' }}</option>
                         @foreach ($projects as $project)
-                            <option value="{{ $project->id }}" {{ old('project_id') == $project->id ? 'selected' : '' }}>{{ $project->name }}</option>
+                            <option value="{{ $project->id }}" {{ (string) old('project_id', $defaultProjectId) === (string) $project->id ? 'selected' : '' }}>{{ $project->name }}</option>
                         @endforeach
                     </select>
+                    @error('project_id') <div class="invalid-feedback">{{ $message }}</div> @enderror
+                    @if (auth()->user()->type !== 'super-admin' && $projects->isEmpty())
+                        <div class="form-text text-warning">لا توجد مشاريع مسندة إليك كمدير مشروع ومخوّلة لإنشاء الوثائق.</div>
+                    @else
+                        <div class="form-text">تظهر هنا المشاريع المسندة إليك كمدير مشروع فقط.</div>
+                    @endif
                 </div>
 
                 <div class="mb-3">

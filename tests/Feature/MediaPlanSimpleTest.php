@@ -3,7 +3,6 @@
 use App\Models\Admin\Center;
 use App\Models\Admin\Group;
 use App\Models\Admin\MediaPlan;
-use App\Models\Admin\MediaPlanEvent;
 use App\Models\Admin\Permission;
 use App\Models\Admin\Project;
 use App\Models\User;
@@ -168,7 +167,7 @@ test('simple media plan goes through manager, optional rowaduna handoff, reporte
     $this->actingAs($creator)->get("/admin/media-plans/{$plan->id}/export")->assertOk();
 });
 
-test('center conflicts use overlapping event intervals across different projects, while adjacent slots are allowed', function () {
+test('center conflicts are saved and surfaced while adjacent slots remain non-conflicting', function () {
     $center = Center::create(['name' => 'مركز واحد']);
     $projectA = Project::create(['name' => 'مشروع ألف']);
     $projectB = Project::create(['name' => 'مشروع باء']);
@@ -186,19 +185,163 @@ test('center conflicts use overlapping event intervals across different projects
     $secondResponse = $this->actingAs($creatorB)->post('/admin/media-plans', simpleMediaPayload($center, [
         simpleMediaEvent('2026-11-12', '13:59', '14:30', 'فعالية متداخلة'),
     ], $projectB));
-    $secondResponse->assertRedirect()->assertSessionHasErrors('events.0.event_time');
-    expect(MediaPlan::count())->toBe(1);
+    $secondResponse->assertRedirect();
+    expect(MediaPlan::count())->toBe(2);
 
     $this->actingAs($creatorB)->post('/admin/media-plans', simpleMediaPayload($center, [
         simpleMediaEvent('2026-11-12', '14:00', '15:00', 'فعالية متتابعة'),
     ], $projectB))->assertRedirect();
-    expect(MediaPlan::count())->toBe(2);
+    expect(MediaPlan::count())->toBe(3);
 
     $otherCenter = Center::create(['name' => 'مركز آخر']);
     $this->actingAs($creatorB)->post('/admin/media-plans', simpleMediaPayload($otherCenter, [
         simpleMediaEvent('2026-11-12', '13:30', '14:30', 'فعالية بمركز آخر'),
     ], $projectB))->assertRedirect();
-    expect(MediaPlan::count())->toBe(3);
+    expect(MediaPlan::count())->toBe(4);
+
+    $this->actingAs($creatorB)->post('/admin/media-plans', simpleMediaPayload($center, [
+        simpleMediaEvent('2026-11-12', '16:00', '17:00', 'موعد مكرر أ'),
+        simpleMediaEvent('2026-11-12', '16:00', '17:30', 'موعد مكرر ب'),
+    ], $projectB))->assertRedirect();
+    expect(MediaPlan::count())->toBe(5);
+
+    $this->actingAs($creatorA)->get('/admin/media-plans/calendar/feed?start=2026-11-01&end=2026-12-01')
+        ->assertOk()
+        ->assertJsonFragment(['conflict' => true]);
+    $this->actingAs($creatorA)->get('/admin/media-plans/calendar/feed?start=2026-11-01&end=2026-12-01&project_id='.$projectA->id)
+        ->assertOk()
+        ->assertJsonFragment(['conflict' => true]);
+});
+
+test('media bundle drafts cover multiple centers, submit once, lock after approval and clone cleanly', function () {
+    $centerA = Center::create(['name' => 'مركز أ']);
+    $centerB = Center::create(['name' => 'مركز ب']);
+    $project = Project::create(['name' => 'مشروع الحزمة']);
+    $creator = simpleMediaUser();
+    simpleMediaPermission($creator, ['can_create' => true]);
+    $projectManagerRole = Group::create([
+        'name' => 'مدير مشروع اختبار الحزمة',
+        'kind' => Group::KIND_ROLE,
+        'role_key' => Group::ROLE_PROJECT_MANAGER,
+    ]);
+    $projectManagerRole->users()->attach($creator->id, ['project_id' => $project->id]);
+    $manager = simpleMediaUser();
+    simpleProjectsManager($manager);
+
+    $this->actingAs($creator)->get('/admin/media-plans/create')
+        ->assertOk()->assertSee('value="'.$project->id.'" selected', false);
+
+    $payload = [
+        'month_date' => '2026-11',
+        'center_ids' => [$centerA->id, $centerB->id],
+        'project_id' => $project->id,
+        'note' => 'حزمة متعددة المراكز',
+        'events' => [
+            array_merge(simpleMediaEvent('2026-11-10', '09:00', '10:00', 'فعالية أ'), ['center_id' => $centerA->id]),
+            array_merge(simpleMediaEvent('2026-11-10', '09:00', '10:00', 'فعالية ب'), ['center_id' => $centerB->id]),
+        ],
+    ];
+
+    $this->actingAs($creator)->post('/admin/media-plans', array_merge($payload, ['events' => [], 'intent' => 'draft']))->assertRedirect();
+    $plan = MediaPlan::firstOrFail();
+    expect($plan->status)->toBe('simple_draft')
+        ->and($plan->centerIds())->toBe([$centerA->id, $centerB->id])
+        ->and($plan->events()->count())->toBe(0);
+    $this->actingAs($creator)->get("/admin/media-plans/{$plan->id}/edit")->assertOk();
+
+    $this->actingAs($creator)->put("/admin/media-plans/{$plan->id}", $payload + ['intent' => 'draft'])->assertRedirect()->assertSessionHasNoErrors();
+    expect($plan->fresh()->events()->pluck('center_id')->map(fn ($id) => (int) $id)->all())->toBe([$centerA->id, $centerB->id]);
+
+    $this->actingAs($manager)->get("/admin/media-plans/{$plan->id}")->assertForbidden();
+    $this->actingAs($creator)->put("/admin/media-plans/{$plan->id}", $payload + ['intent' => 'submit'])->assertRedirect();
+    expect($plan->fresh()->status)->toBe('simple_review');
+
+    $this->actingAs($manager)->post("/admin/media-plans/{$plan->id}/pm2-decide", ['decision' => 'approve'])->assertRedirect();
+    expect($plan->fresh()->status)->toBe('simple_completed')->and($plan->fresh()->isLocked())->toBeTrue();
+    $this->actingAs($creator)->put("/admin/media-plans/{$plan->id}", $payload + ['intent' => 'submit'])->assertForbidden();
+
+    $this->actingAs($manager)->post("/admin/media-plans/{$plan->id}/clone", ['month_date' => '2026-12'])->assertRedirect();
+    $copy = MediaPlan::whereKeyNot($plan->id)->firstOrFail();
+    expect($copy->status)->toBe('simple_draft')
+        ->and($copy->month_date->format('Y-m'))->toBe('2026-12')
+        ->and($copy->centerIds())->toBe([$centerA->id, $centerB->id])
+        ->and($copy->events()->count())->toBe(2)
+        ->and($copy->events()->whereDate('event_date', '2026-12-10')->count())->toBe(2)
+        ->and($copy->events()->whereNotNull('refer_to_reporter_id')->count())->toBe(0);
+});
+
+test('experimental calendar creates a draft package and allows moving its unapproved event', function () {
+    $center = Center::create(['name' => 'مركز التقويم']);
+    $otherCenter = Center::create(['name' => 'مركز آخر خارج نطاق مدير التعديل']);
+    $project = Project::create(['name' => 'مشروع التقويم']);
+    $withoutPlannerPermission = simpleMediaUser();
+    simpleMediaPermission($withoutPlannerPermission, ['can_create' => true]);
+    $this->actingAs($withoutPlannerPermission)->get('/admin/media-plans/planner')->assertForbidden();
+
+    $plannerViewer = simpleMediaUser();
+    simpleMediaPermission($plannerViewer);
+    Permission::create([
+        'user_id' => $plannerViewer->id,
+        'model_names' => ['page:admin.media-plans.planner'],
+        'can_view' => true,
+    ]);
+    $this->actingAs($plannerViewer)->get('/admin/media-plans/planner')->assertOk();
+    $this->actingAs($plannerViewer)->post('/admin/media-plans/planner/events', [
+        'project_id' => $project->id,
+        'center_id' => $center->id,
+        'event_date' => '2026-11-20',
+        'event_time' => '13:00',
+        'event_end_time' => '14:00',
+        'event_name' => 'غير مخول بالحفظ دون صلاحية إنشاء خطة',
+    ])->assertForbidden();
+
+    $creator = simpleMediaUser();
+    simpleMediaPermission($creator, ['can_create' => true, 'can_edit' => true]);
+    Permission::create([
+        'user_id' => $creator->id,
+        'model_names' => ['page:admin.media-plans.planner'],
+        'can_view' => true,
+    ]);
+    $editor = simpleMediaUser();
+    simpleMediaPermission($editor, ['can_create' => true, 'center_id' => $otherCenter->id]);
+    Permission::create([
+        'user_id' => $editor->id,
+        'model_names' => ['page:admin.media-plans.planner'],
+        'can_view' => true,
+    ]);
+    $manager = simpleMediaUser();
+    simpleProjectsManager($manager);
+
+    $this->actingAs($creator)->get('/admin/media-plans/planner')->assertOk()->assertSee('media-plan-planner-calendar');
+    $this->actingAs($creator)->post('/admin/media-plans/planner/events', [
+        'project_id' => $project->id,
+        'center_id' => $center->id,
+        'event_date' => '2026-11-20',
+        'event_time' => '13:00',
+        'event_end_time' => '14:00',
+        'event_name' => 'فعالية من التقويم',
+    ])->assertCreated();
+
+    $plan = MediaPlan::firstOrFail();
+    $event = $plan->events()->firstOrFail();
+    expect($plan->status)->toBe('simple_draft');
+    $this->actingAs($creator)->patch("/admin/media-plans/planner/events/{$event->id}/move", [
+        'start' => '2026-11-20T14:00',
+        'end' => '2026-11-20T15:00',
+    ])->assertOk();
+    expect($event->fresh()->event_time)->toContain('14:00');
+
+    $this->actingAs($creator)->post("/admin/media-plans/planner/{$plan->id}/submit")->assertOk();
+    expect($plan->fresh()->status)->toBe('simple_review');
+    $this->actingAs($editor)->patch("/admin/media-plans/planner/events/{$event->id}/move", [
+        'start' => '2026-11-20T15:00',
+        'end' => '2026-11-20T16:00',
+    ])->assertOk();
+    $this->actingAs($manager)->post("/admin/media-plans/{$plan->id}/pm2-decide", ['decision' => 'approve'])->assertRedirect();
+    $this->actingAs($creator)->patch("/admin/media-plans/planner/events/{$event->id}/move", [
+        'start' => '2026-11-20T16:00',
+        'end' => '2026-11-20T17:00',
+    ])->assertForbidden();
 });
 
 test('a reporter must give a reason for missed coverage and rowaduna closes only after all events have results', function () {
@@ -263,6 +406,10 @@ test('scoped viewers can read a plan but cannot act, and out-of-scope users cann
     simpleMediaPermission($reader, ['center_id' => $center->id]);
     $outside = simpleMediaUser();
     simpleMediaPermission($outside, ['center_id' => $otherCenter->id]);
+
+    $this->actingAs($outside)->get('/admin/media-plans/calendar')->assertOk();
+    $this->actingAs($outside)->get('/admin/media-plans/calendar/feed?start=2026-11-01&end=2026-12-01')
+        ->assertOk()->assertJsonFragment(['title' => 'خطة ضمن النطاق']);
 
     $this->actingAs($reader)->get('/admin/media-plans')->assertOk()->assertSeeText('مركز محدود');
     $this->actingAs($reader)->get("/admin/media-plans/{$plan->id}")

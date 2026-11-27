@@ -8,8 +8,11 @@ use App\Models\Admin\Center;
 use App\Models\Admin\Project;
 use App\Models\Admin\ProjectDocs\AnnexDocument;
 use App\Models\Admin\ProjectDocs\UploadedDocument;
+use App\Support\ProjectManagerProjectAccess;
+use App\Support\ProjectsManagerAccess;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
 
 /*
  * مكتبة الوثائق المرفوعة (PDF) — نظام مستقل عن وثائق المشاريع المُعبَّأة.
@@ -21,10 +24,10 @@ class UploadedDocumentController extends Controller
 
     public function __construct()
     {
-        $this->middleware('permission:' . self::MODEL . ',view')->only(['show', 'download', 'convert']);
-        $this->middleware('permission:' . self::MODEL . ',create')->only(['create', 'store']);
-        $this->middleware('permission:' . self::MODEL . ',edit')->only(['edit', 'update']);
-        $this->middleware('permission:' . self::MODEL . ',delete')->only(['destroy']);
+        $this->middleware('permission:'.self::MODEL.',view')->only(['show', 'download', 'convert']);
+        $this->middleware('permission:'.self::MODEL.',create')->only(['create', 'store']);
+        $this->middleware('permission:'.self::MODEL.',edit')->only(['edit', 'update']);
+        $this->middleware('permission:'.self::MODEL.',delete')->only(['destroy']);
     }
 
     public function create()
@@ -41,7 +44,7 @@ class UploadedDocumentController extends Controller
         $validated = $request->validate([
             'title' => 'required|string|max:255',
             'description' => 'nullable|string|max:2000',
-            'category' => 'required|in:' . implode(',', array_keys(UploadedDocument::CATEGORIES)),
+            'category' => 'required|in:'.implode(',', array_keys(UploadedDocument::CATEGORIES)),
             'document_date' => 'nullable|date',
             'center_id' => 'nullable|exists:centers,id',
             'project_id' => 'nullable|exists:projects,id',
@@ -54,7 +57,7 @@ class UploadedDocumentController extends Controller
         $file = $request->file('file');
         $path = $file->storeAs(
             'document-archive',
-            date('Y-m') . '-' . \Illuminate\Support\Str::random(10) . '.pdf',
+            date('Y-m').'-'.Str::random(10).'.pdf',
             'public'
         );
 
@@ -84,7 +87,7 @@ class UploadedDocumentController extends Controller
 
         abort_unless(Storage::disk('public')->exists($document->file_path), 404, 'الملف غير موجود');
 
-        return Storage::disk('public')->download($document->file_path, $document->file_name ?: ($document->title . '.pdf'));
+        return Storage::disk('public')->download($document->file_path, $document->file_name ?: ($document->title.'.pdf'));
     }
 
     public function edit(UploadedDocument $document)
@@ -105,7 +108,7 @@ class UploadedDocumentController extends Controller
         $validated = $request->validate([
             'title' => 'required|string|max:255',
             'description' => 'nullable|string|max:2000',
-            'category' => 'required|in:' . implode(',', array_keys(UploadedDocument::CATEGORIES)),
+            'category' => 'required|in:'.implode(',', array_keys(UploadedDocument::CATEGORIES)),
             'document_date' => 'nullable|date',
             'center_id' => 'nullable|exists:centers,id',
             'project_id' => 'nullable|exists:projects,id',
@@ -117,7 +120,7 @@ class UploadedDocumentController extends Controller
             $file = $request->file('file');
             $validated['file_path'] = $file->storeAs(
                 'document-archive',
-                date('Y-m') . '-' . \Illuminate\Support\Str::random(10) . '.pdf',
+                date('Y-m').'-'.Str::random(10).'.pdf',
                 'public'
             );
             $validated['file_name'] = $file->getClientOriginalName();
@@ -135,7 +138,7 @@ class UploadedDocumentController extends Controller
         $document->loadMissing('annexDocument');
 
         if ($document->annexDocument) {
-            return back()->with('error', 'هذا الملف مرتبط بالوثيقة النظامية «' . ($document->annexDocument->title ?? '#'.$document->annex_document_id) . '» — احذف الوثيقة أو فكّ الربط أولاً.');
+            return back()->with('error', 'هذا الملف مرتبط بالوثيقة النظامية «'.($document->annexDocument->title ?? '#'.$document->annex_document_id).'» — احذف الوثيقة أو فكّ الربط أولاً.');
         }
 
         $document->delete();
@@ -165,6 +168,11 @@ class UploadedDocumentController extends Controller
             403,
             'تحتاج صلاحية إنشاء الوثائق النظامية ضمن نطاق هذا المشروع.'
         );
+        abort_unless(
+            ProjectManagerProjectAccess::canCreateForProject($user, AnnexDocument::class, $document->project_id),
+            403,
+            'لا يمكنك تحويل ملف إلى وثيقة لمشروع غير مسند إليك.'
+        );
 
         $template = AnnexDocument::externalTemplate();
 
@@ -184,7 +192,7 @@ class UploadedDocumentController extends Controller
 
         $document->update(['annex_document_id' => $annex->id]);
 
-        $annex->logWorkflow('create', null, 'تحويل ملف أرشيفي (' . $document->file_name . ') إلى وثيقة نظامية', 'draft');
+        $annex->logWorkflow('create', null, 'تحويل ملف أرشيفي ('.$document->file_name.') إلى وثيقة نظامية', 'draft');
 
         return redirect()->route('admin.project-docs.documents.show', $annex)
             ->with('success', 'تم التحويل — الوثيقة الآن مسودة قابلة للتقديم للاعتماد');
@@ -213,14 +221,21 @@ class UploadedDocumentController extends Controller
         $user = auth()->user();
         $scope = PermissionHelper::getEffectiveScope($user, self::MODEL);
 
-        if ($scope['sees_all'] || $user->type === 'super-admin') {
-            return;
+        if (! $scope['sees_all'] && $user->type !== 'super-admin') {
+            $visible = $document->center_id === null && $document->project_id === null
+                || in_array((int) $document->center_id, array_map('intval', $scope['center_ids']), true)
+                || in_array((int) $document->project_id, array_map('intval', $scope['project_ids']), true);
+
+            abort_if(! $visible, 403, 'هذه الوثيقة خارج نطاق صلاحياتك');
         }
 
-        $visible = $document->center_id === null && $document->project_id === null
-            || in_array((int) $document->center_id, array_map('intval', $scope['center_ids']), true)
-            || in_array((int) $document->project_id, array_map('intval', $scope['project_ids']), true);
-
-        abort_if(! $visible, 403, 'هذه الوثيقة خارج نطاق صلاحياتك');
+        $document->loadMissing('annexDocument');
+        if ($document->annexDocument) {
+            abort_unless(ProjectsManagerAccess::canViewRecord(
+                $user,
+                AnnexDocument::class,
+                $document->annexDocument,
+            ), 403, 'ملف الوثيقة غير متاح قبل إحالتها إليك للمراجعة.');
+        }
     }
 }

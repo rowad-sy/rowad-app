@@ -13,13 +13,15 @@ use App\Models\Admin\MediaPlanEvent;
 use App\Models\Admin\Permission;
 use App\Models\Admin\Project;
 use App\Models\User;
+use App\Services\MediaPlanConflictDetector;
 use App\Support\RoleHoldersLookup;
 use Illuminate\Database\QueryException;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Validation\ValidationException;
+use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 use Maatwebsite\Excel\Facades\Excel;
 
 class MediaPlanController extends Controller
@@ -28,10 +30,10 @@ class MediaPlanController extends Controller
 
     public function __construct()
     {
-        $this->middleware('permission:App\Models\Admin\MediaPlan,view')->only(['index', 'show', 'help', 'printForm', 'exportExcel']);
+        $this->middleware('permission:App\Models\Admin\MediaPlan,view')->only(['index', 'help', 'printForm', 'exportExcel']);
         $this->middleware('permission:App\Models\Admin\MediaPlan,create')->only(['create', 'store']);
         $this->middleware('permission:App\Models\Admin\MediaPlan,edit')->only([
-            'edit', 'update', 'storeEvent', 'destroyEvent', 'addComment',
+            'storeEvent', 'destroyEvent', 'addComment',
             'directManagerDecide', 'pm2Decide', 'reopenSimple', 'finalize', 'refer',
             'assignEvent', 'reporterDecide', 'publisherPreview', 'reviewerDecide', 'publishFinal', 'rescheduleEvent',
         ]);
@@ -42,7 +44,13 @@ class MediaPlanController extends Controller
     {
         $user = auth()->user();
 
-        $query = MediaPlan::with(['center', 'project', 'creator', 'events'])->withCount('events');
+        $query = MediaPlan::with(['center', 'centers', 'project', 'creator', 'events'])->withCount('events');
+
+        if ($user->type !== 'super-admin') {
+            $query->where(function ($q) use ($user) {
+                $q->where('status', '!=', 'simple_draft')->orWhere('created_by', $user->id);
+            });
+        }
 
         if ($user->type !== 'super-admin') {
             $scope = PermissionHelper::getEffectiveScope($user, MediaPlan::class, 'can_view');
@@ -52,18 +60,18 @@ class MediaPlanController extends Controller
                 $projectsManagerIds = $this->projectsManagerPlanIds($user);
 
                 $query->where(function ($q) use ($user, $scopedIds, $projectsManagerIds) {
-                $q->where('created_by', $user->id)
-                    ->orWhere('refer_to_direct_manager_id', $user->id)
-                    ->orWhere('refer_to_pm2_id', $user->id)
-                    ->orWhere('refer_to_rowaduna_id', $user->id)
-                    ->orWhereHas('activeReferrals', fn ($r) => $r->where('to_user_id', $user->id))
-                    ->orWhereHas('events', function ($e) use ($user) {
-                        $e->where('refer_to_reporter_id', $user->id)
-                            ->orWhere('refer_to_publisher_id', $user->id)
-                            ->orWhere('refer_to_reviewer_id', $user->id);
-                    })
-                    ->orWhereIn('id', $scopedIds ?: [-1])
-                    ->orWhereIn('id', $projectsManagerIds ?: [-1]);
+                    $q->where('created_by', $user->id)
+                        ->orWhere('refer_to_direct_manager_id', $user->id)
+                        ->orWhere('refer_to_pm2_id', $user->id)
+                        ->orWhere('refer_to_rowaduna_id', $user->id)
+                        ->orWhereHas('activeReferrals', fn ($r) => $r->where('to_user_id', $user->id))
+                        ->orWhereHas('events', function ($e) use ($user) {
+                            $e->where('refer_to_reporter_id', $user->id)
+                                ->orWhere('refer_to_publisher_id', $user->id)
+                                ->orWhere('refer_to_reviewer_id', $user->id);
+                        })
+                        ->orWhereIn('id', $scopedIds ?: [-1])
+                        ->orWhereIn('id', $projectsManagerIds ?: [-1]);
                 });
             }
         }
@@ -75,7 +83,12 @@ class MediaPlanController extends Controller
             $query->whereYear('month_date', $request->year);
         }
         if ($request->filled('center_id')) {
-            $query->where('center_id', $request->center_id);
+            $centerId = $request->integer('center_id');
+            $query->where(function ($q) use ($centerId) {
+                $q->where('center_id', $centerId)
+                    ->orWhereHas('centers', fn ($centers) => $centers->where('centers.id', $centerId))
+                    ->orWhereHas('events', fn ($events) => $events->where('center_id', $centerId));
+            });
         }
         if ($request->filled('project_id')) {
             $query->where('project_id', $request->project_id);
@@ -94,10 +107,234 @@ class MediaPlanController extends Controller
     {
         $centers = Center::orderBy('name')->get();
         $projects = Project::ordered()->get();
-        $defaultCenterId = $this->employeeCenterId();
-        $defaultProjectId = $this->employeeProjectId();
+        $defaultCenterId = $this->defaultCenterForCurrentUser();
+        $defaultProjectId = $this->defaultProjectForCurrentUser();
 
         return view('admin.media-plans.simple-form', compact('centers', 'projects', 'defaultCenterId', 'defaultProjectId'));
+    }
+
+    /** Shared, read-only calendar. Its feed intentionally ignores record scopes. */
+    public function calendar()
+    {
+        return view('admin.media-plans.calendar');
+    }
+
+    public function calendarFeed(Request $request, MediaPlanConflictDetector $detector)
+    {
+        $validated = $request->validate([
+            'start' => 'required|date',
+            'end' => 'required|date|after:start',
+            'center_id' => 'nullable|integer|exists:centers,id',
+            'project_id' => 'nullable|integer|exists:projects,id',
+            'status' => ['nullable', Rule::in(array_keys(MediaPlan::STATUSES))],
+        ]);
+
+        $allEvents = MediaPlanEvent::query()
+            ->with(['plan.project', 'center'])
+            ->whereDate('event_date', '>=', Carbon::parse($validated['start'])->toDateString())
+            ->whereDate('event_date', '<', Carbon::parse($validated['end'])->toDateString())
+            ->whereHas('plan', fn ($query) => $query->whereNotIn('status', ['rejected', 'simple_rejected']))
+            ->get();
+
+        // Detect clashes before applying display filters, so another project's event still flags a visible event.
+        $conflicts = $detector->conflictedEventIds($allEvents);
+        $events = $allEvents->filter(function (MediaPlanEvent $event) use ($request) {
+            if ($request->filled('project_id') && (int) $event->plan->project_id !== $request->integer('project_id')) {
+                return false;
+            }
+            if ($request->filled('status') && $event->plan->status !== $request->string('status')->toString()) {
+                return false;
+            }
+
+            return ! $request->filled('center_id') || $event->effectiveCenterId() === $request->integer('center_id');
+        });
+
+        return response()->json($events->map(function (MediaPlanEvent $event) use ($conflicts) {
+            $plan = $event->plan;
+            $centerName = $event->center?->name ?? $plan->center?->name ?? 'مركز غير محدد';
+            $projectName = $plan->project?->name ?? 'مشروع غير محدد';
+            $isConflict = isset($conflicts[$event->id]);
+
+            return [
+                'id' => $event->id,
+                'title' => $event->event_name,
+                'start' => $event->event_date->toDateString().'T'.substr((string) $event->event_time, 0, 8),
+                'end' => $event->event_date->toDateString().'T'.($event->event_end_time
+                    ? substr((string) $event->event_end_time, 0, 8)
+                    : Carbon::parse($event->event_date->toDateString().' '.$event->event_time)->addHour()->format('H:i:s')),
+                'backgroundColor' => $isConflict ? '#b42318' : ($plan->status === 'simple_draft' ? '#64748b' : '#2563eb'),
+                'borderColor' => $isConflict ? '#7f1d1d' : ($plan->status === 'simple_draft' ? '#475569' : '#1d4ed8'),
+                'extendedProps' => [
+                    'center' => $centerName,
+                    'centerId' => $event->effectiveCenterId(),
+                    'project' => $projectName,
+                    'status' => MediaPlan::STATUSES[$plan->status] ?? $plan->status,
+                    'conflict' => $isConflict,
+                    'planId' => $plan->id,
+                    'canMove' => $this->canMoveCalendarEvent(auth()->user(), $plan),
+                ],
+            ];
+        })->values());
+    }
+
+    /** Experimental time-grid planner for project managers. */
+    public function planner()
+    {
+        $this->authorizePlannerAccess();
+        $user = auth()->user();
+
+        $centers = Center::orderBy('name')->get();
+        $projects = Project::ordered()->get();
+        $defaultProjectId = $this->defaultProjectForCurrentUser();
+        $defaultCenterId = $this->defaultCenterForCurrentUser();
+
+        $drafts = MediaPlan::query()->where('created_by', $user->id)
+            ->where('workflow_version', 'simple')->where('status', 'simple_draft')
+            ->with('project')->withCount('events')->latest('updated_at')->get();
+
+        return view('admin.media-plans.planner', compact('centers', 'projects', 'defaultProjectId', 'defaultCenterId', 'drafts'));
+    }
+
+    public function plannerAddEvent(Request $request)
+    {
+        $this->authorizePlannerAccess();
+        $validated = $request->validate([
+            'plan_id' => 'nullable|integer|exists:media_plans,id',
+            'project_id' => 'required|exists:projects,id',
+            'center_id' => 'required|exists:centers,id',
+            'event_date' => 'required|date',
+            'event_time' => 'required|date_format:H:i',
+            'event_end_time' => 'required|date_format:H:i',
+            'event_name' => 'required|string|max:255',
+            'location' => 'nullable|string|max:255',
+            'coverage_type' => 'nullable|string|max:255',
+            'notes' => 'nullable|string|max:2000',
+            'note' => 'nullable|string|max:2000',
+        ]);
+
+        if ($validated['event_end_time'] <= $validated['event_time']) {
+            throw ValidationException::withMessages(['event_end_time' => 'وقت النهاية يجب أن يكون بعد وقت البداية.']);
+        }
+
+        $context = new MediaPlan([
+            'project_id' => $validated['project_id'],
+            'center_id' => $validated['center_id'],
+            'workflow_version' => 'simple',
+        ]);
+        if (! PermissionHelper::canAccessRecord(auth()->user(), MediaPlan::class, 'create', $context)) {
+            abort(403, 'لا تملك صلاحية إنشاء خطة لهذا المركز أو المشروع.');
+        }
+
+        $hasPackageNote = $request->filled('note');
+        $plan = DB::transaction(function () use ($validated, $hasPackageNote) {
+            if (! empty($validated['plan_id'])) {
+                $plan = MediaPlan::whereKey($validated['plan_id'])->lockForUpdate()->firstOrFail();
+                abort_unless($plan->isSimple()
+                    && $plan->status === 'simple_draft'
+                    && (int) $plan->created_by === (int) auth()->id(), 403,
+                    'يمكن إضافة فعاليات إلى مسودتك فقط.');
+                abort_unless((int) $plan->project_id === (int) $validated['project_id'], 422,
+                    'لا يمكن جمع أكثر من مشروع في الحزمة نفسها.');
+                abort_unless($plan->month_date->format('Y-m') === Carbon::parse($validated['event_date'])->format('Y-m'), 422,
+                    'أضف فعاليات من شهر الحزمة نفسه. أنشئ مسودة أخرى للشهر المختلف.');
+            } else {
+                $plan = MediaPlan::create([
+                    'month_date' => Carbon::parse($validated['event_date'])->startOfMonth()->toDateString(),
+                    'center_id' => $validated['center_id'],
+                    'project_id' => $validated['project_id'],
+                    'created_by' => auth()->id(),
+                    'note' => $validated['note'] ?? null,
+                    'workflow_version' => 'simple',
+                    'status' => 'simple_draft',
+                ]);
+                $plan->centers()->sync([$validated['center_id']]);
+                $plan->logWorkflow('draft_created', null, 'أُنشئت مسودة من التقويم التفاعلي', 'simple_draft');
+            }
+
+            if ($hasPackageNote) {
+                $plan->update(['note' => $validated['note']]);
+            }
+
+            if (! in_array((int) $validated['center_id'], $plan->centerIds(), true)) {
+                $plan->centers()->syncWithoutDetaching([(int) $validated['center_id']]);
+            }
+
+            $event = $this->saveSimpleEvent($plan, $validated);
+
+            return [$plan, $event];
+        });
+
+        return response()->json([
+            'message' => 'أُضيفت الفعالية إلى مسودة الحزمة.',
+            'plan_id' => $plan[0]->id,
+            'event_id' => $plan[1]->id,
+            'events_count' => $plan[0]->events()->count(),
+        ], 201);
+    }
+
+    public function plannerSubmit(MediaPlan $plan)
+    {
+        $this->authorizePlannerAccess();
+        DB::transaction(function () use ($plan) {
+            $lockedPlan = MediaPlan::whereKey($plan->id)->lockForUpdate()->firstOrFail();
+            abort_unless($lockedPlan->isSimple()
+                && $lockedPlan->status === 'simple_draft'
+                && (int) $lockedPlan->created_by === (int) auth()->id(), 403,
+                'يمكن إحالة مسودتك فقط.');
+            abort_if($lockedPlan->events()->count() === 0, 422, 'أضف فعالية واحدة على الأقل قبل الإحالة.');
+            foreach ($lockedPlan->centerIds() as $centerId) {
+                $context = new MediaPlan([
+                    'project_id' => $lockedPlan->project_id,
+                    'center_id' => $centerId,
+                    'workflow_version' => 'simple',
+                ]);
+                abort_unless(PermissionHelper::canAccessRecord(auth()->user(), MediaPlan::class, 'create', $context), 403,
+                    'لم تعد تملك صلاحية إحالة الحزمة ضمن أحد مراكزها.');
+            }
+            $this->assertProjectsManagerConfigured($lockedPlan);
+            $lockedPlan->update(['status' => 'simple_review']);
+            $lockedPlan->logWorkflow('submitted', null, 'أُحيلت الحزمة من التقويم التفاعلي إلى مدير المشاريع', 'simple_review');
+        });
+
+        return response()->json(['message' => 'أُحيلت الحزمة للاعتماد.', 'plan_id' => $plan->id]);
+    }
+
+    public function plannerMoveEvent(Request $request, MediaPlanEvent $event)
+    {
+        $this->authorizePlannerAccess();
+        $plan = $event->plan;
+        abort_unless($this->canMoveCalendarEvent(auth()->user(), $plan), 403,
+            'يمكن تعديل مواعيد المسودات والفعاليات غير المعتمدة فقط، ومن قبل مدير مشروع أو منشئ المسودة.');
+
+        $validated = $request->validate([
+            'start' => 'required|date',
+            'end' => 'required|date|after:start',
+        ]);
+        $start = Carbon::parse($validated['start']);
+        $end = Carbon::parse($validated['end']);
+        abort_if(! $start->isSameDay($end), 422, 'يجب أن تنتهي الفعالية في اليوم نفسه.');
+        abort_if($start->format('Y-m') !== $plan->month_date->format('Y-m'), 422, 'يجب أن يبقى الموعد ضمن شهر الخطة.');
+        DB::transaction(function () use ($event, $plan, $start, $end) {
+            $lockedPlan = MediaPlan::whereKey($plan->id)->lockForUpdate()->firstOrFail();
+            $lockedEvent = MediaPlanEvent::whereKey($event->id)->lockForUpdate()->firstOrFail();
+            abort_unless($this->canMoveCalendarEvent(auth()->user(), $lockedPlan), 403,
+                'اعتُمدت الحزمة وأُقفلت؛ لا يمكن تغيير الموعد.');
+
+            $oldDate = $lockedEvent->event_date->toDateString();
+            $oldStart = substr((string) $lockedEvent->event_time, 0, 5);
+            $oldEnd = $lockedEvent->event_end_time ? substr((string) $lockedEvent->event_end_time, 0, 5) : '—';
+            $lockedEvent->update([
+                'event_date' => $start->toDateString(),
+                'event_time' => $start->format('H:i'),
+                'event_end_time' => $end->format('H:i'),
+                'day' => $start->locale('ar')->translatedFormat('l'),
+            ]);
+            $lockedPlan->logWorkflow('event_rescheduled', null,
+                'عُدّل موعد «'.$lockedEvent->event_name.'» من '.$oldDate.' '.$oldStart.'–'.$oldEnd
+                .' إلى '.$start->format('Y-m-d H:i').'–'.$end->format('H:i'));
+        });
+
+        return response()->json(['message' => 'تم تحديث موعد الفعالية.', 'event_id' => $event->id]);
     }
 
     public function help()
@@ -107,37 +344,107 @@ class MediaPlanController extends Controller
 
     public function store(Request $request)
     {
-        $validated = $this->validateSimplePlan($request);
-        $centerId = $validated['center_id'] ?? $this->employeeCenterId();
-        $projectId = $validated['project_id'] ?? $this->employeeProjectId();
-        $context = new MediaPlan(['center_id' => $centerId, 'project_id' => $projectId, 'workflow_version' => 'simple']);
-        if (! PermissionHelper::canAccessRecord(auth()->user(), MediaPlan::class, 'create', $context)) {
-            throw ValidationException::withMessages(['center_id' => 'لا تملك صلاحية إنشاء خطة لهذا المركز أو المشروع.']);
+        $isSubmit = $request->input('intent', 'submit') !== 'draft';
+        $validated = $this->validateSimplePlan($request, $isSubmit);
+        $centerIds = $validated['center_ids'];
+        $projectId = $validated['project_id'] ?? $this->defaultProjectForCurrentUser();
+
+        foreach ($centerIds as $centerId) {
+            $context = new MediaPlan(['center_id' => $centerId, 'project_id' => $projectId, 'workflow_version' => 'simple']);
+            if (! PermissionHelper::canAccessRecord(auth()->user(), MediaPlan::class, 'create', $context)) {
+                throw ValidationException::withMessages(['center_ids' => 'لا تملك صلاحية إنشاء خطة لأحد المراكز المختارة ضمن المشروع.']);
+            }
         }
-        $this->assertProjectsManagerConfigured($context);
 
-        $plan = DB::transaction(function () use ($validated, $centerId, $projectId) {
-            Center::whereKey($centerId)->lockForUpdate()->firstOrFail();
-            $this->assertSimpleScheduleFree($centerId, $validated['events']);
-
+        $plan = DB::transaction(function () use ($validated, $centerIds, $projectId, $isSubmit) {
+            Center::whereIn('id', $centerIds)->lockForUpdate()->get();
             $plan = MediaPlan::create([
                 'month_date' => $validated['month_date'],
-                'center_id' => $centerId,
+                'center_id' => $centerIds[0],
                 'project_id' => $projectId,
                 'created_by' => auth()->id(),
                 'note' => $validated['note'] ?? null,
                 'workflow_version' => 'simple',
-                'status' => 'simple_review',
+                'status' => $isSubmit ? 'simple_review' : 'simple_draft',
             ]);
-
+            $plan->centers()->sync($centerIds);
             $this->saveSimpleEvents($plan, $validated['events']);
-            $plan->logWorkflow('create', null, 'أُنشئت الخطة وأُحيلت إلى دور مدير المشاريع', 'simple_review');
+
+            if ($isSubmit) {
+                $this->assertProjectsManagerConfigured($plan);
+            }
+
+            $plan->logWorkflow($isSubmit ? 'create' : 'draft_saved', null,
+                $isSubmit ? 'أُنشئت الحزمة وأُحيلت إلى مدير المشاريع' : 'حُفظت الحزمة كمسودة',
+                $plan->status);
 
             return $plan;
         });
 
         return redirect()->route('admin.media-plans.show', $plan)
-            ->with('success', 'تم إنشاء الخطة الإعلامية بنجاح');
+            ->with('success', $isSubmit ? 'تم إنشاء الحزمة وإحالتها إلى مدير المشاريع.' : 'حُفظت الحزمة كمسودة.');
+    }
+
+    public function clonePlan(Request $request, MediaPlan $plan)
+    {
+        abort_unless($plan->isSimple(), 404, 'نسخ الحزم متاح للمسار المبسّط فقط.');
+        $this->ensureVisible($plan);
+        $validated = $request->validate(['month_date' => 'required|date_format:Y-m']);
+        $targetMonth = Carbon::createFromFormat('Y-m', $validated['month_date'])->startOfMonth();
+        $sourceMonth = $plan->month_date->copy()->startOfMonth();
+        $monthDelta = (($targetMonth->year - $sourceMonth->year) * 12) + $targetMonth->month - $sourceMonth->month;
+        $centerIds = $plan->centerIds();
+
+        foreach ($centerIds as $centerId) {
+            $context = new MediaPlan([
+                'center_id' => $centerId,
+                'project_id' => $plan->project_id,
+                'workflow_version' => 'simple',
+            ]);
+            $canCreate = PermissionHelper::canAccessRecord(auth()->user(), MediaPlan::class, 'create', $context);
+            $canManageSourceScope = $this->isProjectsManagerForPlan(auth()->user(), $plan);
+            if (! $canCreate && ! $canManageSourceScope) {
+                abort(403, 'لا تملك صلاحية إنشاء حزمة ضمن أحد مراكز الخطة الأصلية.');
+            }
+        }
+
+        $copy = DB::transaction(function () use ($plan, $targetMonth, $monthDelta, $centerIds) {
+            $copy = MediaPlan::create([
+                'month_date' => $targetMonth->toDateString(),
+                'center_id' => $centerIds[0] ?? $plan->center_id,
+                'project_id' => $plan->project_id,
+                'created_by' => auth()->id(),
+                'note' => $plan->note,
+                'workflow_version' => 'simple',
+                'status' => 'simple_draft',
+            ]);
+            if ($centerIds !== []) {
+                $copy->centers()->sync($centerIds);
+            }
+
+            foreach ($plan->events as $event) {
+                $eventDate = $event->event_date->copy()->addMonthsNoOverflow($monthDelta);
+                $this->saveSimpleEvent($copy, [
+                    'center_id' => $event->effectiveCenterId() ?? $copy->center_id,
+                    'event_date' => $eventDate->toDateString(),
+                    'event_time' => substr((string) $event->event_time, 0, 5),
+                    'event_end_time' => $event->event_end_time
+                        ? substr((string) $event->event_end_time, 0, 5)
+                        : Carbon::parse(substr((string) $event->event_time, 0, 5))->addHour()->format('H:i'),
+                    'event_name' => $event->event_name,
+                    'location' => $event->location,
+                    'coverage_type' => $event->coverage_type,
+                    'notes' => $event->notes,
+                ]);
+            }
+
+            $copy->logWorkflow('cloned', null, 'نُسخت كمسودة جديدة من الحزمة رقم '.$plan->id, 'simple_draft');
+
+            return $copy;
+        });
+
+        return redirect()->route('admin.media-plans.edit', $copy)
+            ->with('success', 'أُنشئت نسخة جديدة كمسودة. راجع مواعيد الفعاليات ثم احفظها أو أحلها.');
     }
 
     /** IDs visible through center/project view permissions. */
@@ -155,11 +462,18 @@ class MediaPlanController extends Controller
                     $query->whereIn('project_id', $projectIds);
                 }
                 if ($centerIds !== []) {
-                    $query->{$projectIds === [] ? 'whereIn' : 'orWhereIn'}('center_id', $centerIds);
+                    $query->{$projectIds === [] ? 'whereIn' : 'orWhereIn'}('center_id', $centerIds)
+                        ->orWhereHas('centers', fn ($centers) => $centers->whereIn('centers.id', $centerIds))
+                        ->orWhereHas('events', fn ($events) => $events->whereIn('center_id', $centerIds));
                 }
             })
             ->get(['id', 'center_id', 'project_id'])
-            ->filter(fn (MediaPlan $plan) => PermissionHelper::canAccessRecord($user, MediaPlan::class, 'view', $plan))
+            ->filter(fn (MediaPlan $plan) => collect($plan->centerIds() ?: [null])->every(fn ($centerId) => PermissionHelper::canAccessRecord(
+                $user,
+                MediaPlan::class,
+                'view',
+                new MediaPlan(['project_id' => $plan->project_id, 'center_id' => $centerId, 'workflow_version' => $plan->workflow_version]),
+            )))
             ->pluck('id')->map(fn ($id) => (int) $id)->all();
     }
 
@@ -167,6 +481,7 @@ class MediaPlanController extends Controller
     private function projectsManagerPlanIds(User $user): array
     {
         return MediaPlan::query()->where('workflow_version', 'simple')
+            ->where('status', '!=', 'simple_draft')
             ->get(['id', 'center_id', 'project_id', 'workflow_version', 'status'])
             ->filter(fn (MediaPlan $plan) => $this->isProjectsManagerForPlan($user, $plan))
             ->pluck('id')->map(fn ($id) => (int) $id)->all();
@@ -179,34 +494,59 @@ class MediaPlanController extends Controller
             return collect();
         }
 
-        $eligibleIds = RoleHoldersLookup::userIds(MediaPlan::class, 'edit', $plan->project_id, $plan->center_id);
+        $scopes = $plan->centerIds() ?: [null];
+        $eligibleIds = null;
+        foreach ($scopes as $centerId) {
+            $ids = RoleHoldersLookup::userIds(MediaPlan::class, 'edit', $plan->project_id, $centerId);
+            $eligibleIds = $eligibleIds === null ? $ids : array_intersect($eligibleIds, $ids);
+        }
 
-        return $role->users()->whereIn('users.id', $eligibleIds)
+        return $role->users()->whereIn('users.id', $eligibleIds ?: [-1])
             ->where('users.type', 'employee')->where('users.is_active', true)
             ->orderBy('users.name')->get()
-            ->filter(fn (User $user) => PermissionHelper::canAccessRecord($user, MediaPlan::class, 'edit', $plan))
+            ->filter(fn (User $user) => collect($scopes)->every(fn ($centerId) => PermissionHelper::canAccessRecord(
+                $user,
+                MediaPlan::class,
+                'edit',
+                new MediaPlan(['project_id' => $plan->project_id, 'center_id' => $centerId, 'workflow_version' => 'simple']),
+            )))
             ->values();
     }
 
     private function eligibleRowadunaUsers(MediaPlan $plan)
     {
-        $scope = [$plan->project_id, $plan->center_id];
-        $rowadunaIds = RoleHoldersLookup::userIds(self::ROWADUNA_PAGE, 'view', ...$scope);
-        $editIds = RoleHoldersLookup::userIds(MediaPlan::class, 'edit', ...$scope);
-        $ids = array_values(array_intersect($rowadunaIds, $editIds));
+        $scopes = $plan->centerIds() ?: [null];
+        $ids = null;
+        foreach ($scopes as $centerId) {
+            $rowadunaIds = RoleHoldersLookup::userIds(self::ROWADUNA_PAGE, 'view', $plan->project_id, $centerId);
+            $editIds = RoleHoldersLookup::userIds(MediaPlan::class, 'edit', $plan->project_id, $centerId);
+            $eligible = array_values(array_intersect($rowadunaIds, $editIds));
+            $ids = $ids === null ? $eligible : array_intersect($ids, $eligible);
+        }
 
-        return User::whereIn('id', $ids)->where('is_active', true)->orderBy('name')->get()
+        return User::whereIn('id', $ids ?: [-1])->where('is_active', true)->orderBy('name')->get()
             ->filter(fn (User $user) => PermissionHelper::canViewPage($user, 'admin.rowaduna.dashboard')
-                && PermissionHelper::canAccessRecord($user, MediaPlan::class, 'edit', $plan))
+                && collect($scopes)->every(fn ($centerId) => PermissionHelper::canAccessRecord(
+                    $user,
+                    MediaPlan::class,
+                    'edit',
+                    new MediaPlan(['project_id' => $plan->project_id, 'center_id' => $centerId, 'workflow_version' => 'simple']),
+                )))
             ->values();
     }
 
-    private function eligibleReporters(MediaPlan $plan)
+    private function eligibleReporters(MediaPlan $plan, ?int $centerId = null)
     {
-        $ids = RoleHoldersLookup::userIds(MediaPlan::class, 'edit', $plan->project_id, $plan->center_id);
+        $centerId ??= $plan->center_id;
+        $ids = RoleHoldersLookup::userIds(MediaPlan::class, 'edit', $plan->project_id, $centerId);
 
         return User::whereIn('id', $ids)->where('is_active', true)->orderBy('name')->get()
-            ->filter(fn (User $user) => PermissionHelper::canAccessRecord($user, MediaPlan::class, 'edit', $plan))
+            ->filter(fn (User $user) => PermissionHelper::canAccessRecord(
+                $user,
+                MediaPlan::class,
+                'edit',
+                new MediaPlan(['project_id' => $plan->project_id, 'center_id' => $centerId, 'workflow_version' => 'simple']),
+            ))
             ->values();
     }
 
@@ -217,14 +557,62 @@ class MediaPlanController extends Controller
             return false;
         }
 
-        return PermissionHelper::canAccessRecord($user, MediaPlan::class, 'edit', $plan);
+        return collect($plan->centerIds() ?: [null])->every(fn ($centerId) => PermissionHelper::canAccessRecord(
+            $user,
+            MediaPlan::class,
+            'edit',
+            new MediaPlan(['project_id' => $plan->project_id, 'center_id' => $centerId, 'workflow_version' => 'simple']),
+        ));
     }
 
     private function canViewPlan(User $user, MediaPlan $plan): bool
     {
-        return $user->type === 'super-admin'
-            || $plan->isVisibleToUserId($user->id)
-            || ($plan->isSimple() && $this->isProjectsManagerForPlan($user, $plan));
+        if ($plan->isSimple() && $plan->status === 'simple_draft') {
+            return $user->type === 'super-admin' || (int) $plan->created_by === (int) $user->id;
+        }
+
+        if ($user->type === 'super-admin'
+            || (int) $plan->created_by === (int) $user->id
+            || $plan->isCurrentRecipient($user->id)) {
+            return true;
+        }
+
+        if ($plan->isSimple()) {
+            return $this->isProjectsManagerForPlan($user, $plan)
+                || collect($plan->centerIds() ?: [null])->every(fn ($centerId) => PermissionHelper::canAccessRecord(
+                    $user,
+                    MediaPlan::class,
+                    'view',
+                    new MediaPlan(['project_id' => $plan->project_id, 'center_id' => $centerId, 'workflow_version' => 'simple']),
+                ));
+        }
+
+        return $plan->isVisibleToUserId($user->id);
+    }
+
+    private function canMoveCalendarEvent(User $user, MediaPlan $plan): bool
+    {
+        if (! $plan->isSimple() || ! in_array($plan->status, ['simple_draft', 'simple_review'], true)) {
+            return false;
+        }
+
+        if ($user->type !== 'super-admin' && ! PermissionHelper::canViewPage($user, 'admin.media-plans.planner')) {
+            return false;
+        }
+
+        if ((int) $plan->created_by === (int) $user->id || $user->type === 'super-admin') {
+            return true;
+        }
+
+        return $plan->status === 'simple_review';
+    }
+
+    private function authorizePlannerAccess(): void
+    {
+        $user = auth()->user();
+        abort_unless($user->type === 'super-admin'
+            || PermissionHelper::canViewPage($user, 'admin.media-plans.planner'), 403,
+            'لا تملك صلاحية استخدام إنشاء الخطط من التقويم.');
     }
 
     private function assertProjectsManagerConfigured(MediaPlan $plan): void
@@ -234,7 +622,7 @@ class MediaPlanController extends Controller
         }
 
         if ($this->projectsManagerCandidates($plan)->isEmpty()) {
-            throw ValidationException::withMessages(['role_assignment' => 'لا يوجد مدير مشاريع نشط ومخوّل لهذا المركز/المشروع.']);
+            throw ValidationException::withMessages(['role_assignment' => 'لا يوجد مدير مشاريع نشط ومخوّل لجميع المراكز والمشروع المحدد في الحزمة.']);
         }
     }
 
@@ -248,15 +636,34 @@ class MediaPlanController extends Controller
     {
         $user = auth()->user();
         abort_unless($plan->isSimple() && (int) $plan->refer_to_rowaduna_id === (int) $user->id, 403, 'الخطة ليست محالة إليك من روادنا.');
-        abort_unless(PermissionHelper::canAccessRecord($user, MediaPlan::class, 'edit', $plan), 403, 'لا تملك صلاحية تعديل الخطة ضمن نطاقها.');
+        abort_unless(collect($plan->centerIds() ?: [null])->every(fn ($centerId) => PermissionHelper::canAccessRecord(
+            $user,
+            MediaPlan::class,
+            'edit',
+            new MediaPlan(['project_id' => $plan->project_id, 'center_id' => $centerId, 'workflow_version' => 'simple']),
+        )), 403, 'لا تملك صلاحية تعديل الخطة ضمن نطاق جميع مراكزها.');
         abort_unless(in_array($plan->status, $statuses, true), 403, 'حالة الخطة لا تسمح بهذا الإجراء.');
     }
 
     private function authorizeSimpleCreatorEdit(MediaPlan $plan): void
     {
-        abort_unless($plan->isSimple() && $plan->status === 'simple_review', 403, 'لا يمكن تعديل الفعاليات بعد اعتماد الخطة.');
+        abort_unless($plan->isSimple() && in_array($plan->status, ['simple_draft', 'simple_review'], true), 403, 'لا يمكن تعديل الفعاليات بعد اعتماد الخطة.');
         abort_unless(auth()->user()->type === 'super-admin' || (int) $plan->created_by === (int) auth()->id(), 403, 'تعديل الخطة متاح لمنشئها فقط قبل الاعتماد.');
-        abort_unless(PermissionHelper::canAccessRecord(auth()->user(), MediaPlan::class, 'edit', $plan), 403, 'لا تملك صلاحية تعديل الخطة ضمن نطاقها.');
+        abort_unless($this->canEditSimpleContent(auth()->user(), $plan), 403, 'لا تملك صلاحية تعديل الخطة ضمن نطاقها.');
+    }
+
+    private function canEditSimpleContent(User $user, MediaPlan $plan): bool
+    {
+        return collect($plan->centerIds() ?: [null])->every(function ($centerId) use ($user, $plan) {
+            $context = new MediaPlan([
+                'project_id' => $plan->project_id,
+                'center_id' => $centerId,
+                'workflow_version' => 'simple',
+            ]);
+
+            return PermissionHelper::canAccessRecord($user, MediaPlan::class, 'edit', $context)
+                || PermissionHelper::canAccessRecord($user, MediaPlan::class, 'create', $context);
+        });
     }
 
     public function show(MediaPlan $plan)
@@ -268,19 +675,27 @@ class MediaPlanController extends Controller
 
         if ($plan->isSimple()) {
             $plan->load([
-                'center', 'project', 'creator', 'rowadunaUser', 'lockedByUser',
-                'events.reporter', 'events.comments.user',
+                'center', 'centers', 'project', 'creator', 'rowadunaUser', 'lockedByUser',
+                'events.center', 'events.reporter', 'events.comments.user',
                 'workflowActions.fromUser', 'workflowActions.toUser',
             ]);
 
             $isProjectsManager = $this->isProjectsManagerForPlan($user, $plan);
             $isRowadunaOwner = (int) $plan->refer_to_rowaduna_id === (int) $user->id
-                && PermissionHelper::canAccessRecord($user, MediaPlan::class, 'edit', $plan);
+                && collect($plan->centerIds() ?: [null])->every(fn ($centerId) => PermissionHelper::canAccessRecord(
+                    $user,
+                    MediaPlan::class,
+                    'edit',
+                    new MediaPlan(['project_id' => $plan->project_id, 'center_id' => $centerId, 'workflow_version' => 'simple']),
+                ));
             $reporters = $this->eligibleReporters($plan);
+            $reportersByEvent = $plan->events->mapWithKeys(fn (MediaPlanEvent $event) => [
+                $event->id => $this->eligibleReporters($plan, $event->effectiveCenterId()),
+            ]);
             $rowadunaUsers = $this->eligibleRowadunaUsers($plan);
 
             return view('admin.media-plans.show-simple', compact(
-                'plan', 'isProjectsManager', 'isRowadunaOwner', 'reporters', 'rowadunaUsers'
+                'plan', 'isProjectsManager', 'isRowadunaOwner', 'reporters', 'reportersByEvent', 'rowadunaUsers'
             ));
         }
 
@@ -306,10 +721,11 @@ class MediaPlanController extends Controller
     public function edit(MediaPlan $plan)
     {
         if ($plan->isSimple()) {
-            abort_unless($plan->status === 'simple_review', 403, 'لا يمكن تعديل الخطة بعد اعتماد مدير المشاريع.');
+            abort_unless(in_array($plan->status, ['simple_draft', 'simple_review'], true), 403, 'لا يمكن تعديل الخطة بعد اعتماد مدير المشاريع.');
             abort_unless((int) $plan->created_by === (int) auth()->id(), 403, 'تعديل الخطة متاح لمنشئها فقط قبل الاعتماد.');
+            abort_unless($this->canEditSimpleContent(auth()->user(), $plan), 403, 'لا تملك صلاحية تعديل الحزمة ضمن نطاقها.');
 
-            $plan->load('events');
+            $plan->load(['events.center', 'centers']);
             $centers = Center::orderBy('name')->get();
             $projects = Project::ordered()->get();
 
@@ -317,6 +733,7 @@ class MediaPlanController extends Controller
         }
 
         abort_if($plan->isLocked(), 403, 'الخطة مُقفلة بعد أول موافقة — لا يمكن تعديلها');
+        abort_unless(PermissionHelper::canAccessRecord(auth()->user(), MediaPlan::class, 'edit', $plan), 403, 'الخطة خارج نطاق صلاحية التعديل.');
 
         $plan->load('events');
         $centers = Center::orderBy('name')->get();
@@ -330,13 +747,15 @@ class MediaPlanController extends Controller
     public function update(Request $request, MediaPlan $plan)
     {
         if ($plan->isSimple()) {
-            abort_unless($plan->status === 'simple_review', 403, 'لا يمكن تعديل الخطة بعد اعتماد مدير المشاريع.');
+            abort_unless(in_array($plan->status, ['simple_draft', 'simple_review'], true), 403, 'لا يمكن تعديل الخطة بعد اعتماد مدير المشاريع.');
             abort_unless((int) $plan->created_by === (int) auth()->id(), 403, 'تعديل الخطة متاح لمنشئها فقط قبل الاعتماد.');
+            abort_unless($this->canEditSimpleContent(auth()->user(), $plan), 403, 'لا تملك صلاحية تعديل الحزمة ضمن نطاقها.');
 
             return $this->updateSimplePlan($request, $plan);
         }
 
         abort_if($plan->isLocked(), 403, 'الخطة مُقفلة بعد أول موافقة — لا يمكن تعديلها');
+        abort_unless(PermissionHelper::canAccessRecord(auth()->user(), MediaPlan::class, 'edit', $plan), 403, 'الخطة خارج نطاق صلاحية التعديل.');
         $validated = $this->validatePlan($request);
         $events = $this->normalizeEvents($request->input('events', []));
 
@@ -388,8 +807,10 @@ class MediaPlanController extends Controller
             $validated = $this->validateSimpleEvent($request);
 
             DB::transaction(function () use ($plan, $validated) {
-                Center::whereKey($plan->center_id)->lockForUpdate()->firstOrFail();
-                $this->assertSimpleScheduleFree($plan->center_id, [$validated]);
+                $centerId = (int) ($validated['center_id'] ?? $plan->center_id);
+                abort_unless(in_array($centerId, $plan->centerIds(), true), 403, 'اختر مركزاً من مراكز الحزمة.');
+                Center::whereKey($centerId)->lockForUpdate()->firstOrFail();
+                $validated['center_id'] = $centerId;
                 $this->saveSimpleEvent($plan, $validated);
             });
 
@@ -665,7 +1086,7 @@ class MediaPlanController extends Controller
 
         $event->referTo((int) $validated['reporter_user_id'], 'reporter', $validated['note'] ?? null);
         $plan->logWorkflow('event_assigned', (int) $validated['reporter_user_id'],
-            'إسناد فعالية «' . $event->event_name . '» للمراسل' . ($validated['note'] ?? ''));
+            'إسناد فعالية «'.$event->event_name.'» للمراسل'.($validated['note'] ?? ''));
 
         return back()->with('success', 'أُسندت الفعالية إلى المراسل بنجاح.');
     }
@@ -675,14 +1096,15 @@ class MediaPlanController extends Controller
         $this->authorizeSimpleRowaduna($plan, ['simple_rowaduna', 'simple_in_progress']);
         abort_unless(in_array($event->coverage_status, ['pending', 'assigned'], true), 403, 'لا يمكن تغيير المراسل بعد تسجيل نتيجة التغطية.');
 
-        $reporterIds = array_map('intval', $this->eligibleReporters($plan)->modelKeys());
+        $centerId = $event->effectiveCenterId();
+        $reporterIds = array_map('intval', $this->eligibleReporters($plan, $centerId)->modelKeys());
         $validated = $request->validate([
             'reporter_user_id' => ['required', 'integer', Rule::in($reporterIds)],
             'note' => 'nullable|string|max:2000',
         ], [
             'reporter_user_id.in' => 'المراسل المختار غير نشط أو لا يملك صلاحية العمل على الخطط الإعلامية ضمن هذا النطاق.',
         ]);
-        if (! $this->eligibleReporters($plan)->contains('id', (int) $validated['reporter_user_id'])) {
+        if (! $this->eligibleReporters($plan, $centerId)->contains('id', (int) $validated['reporter_user_id'])) {
             throw ValidationException::withMessages(['reporter_user_id' => 'لم يعد المراسل المختار مؤهلاً ضمن نطاق الخطة.']);
         }
 
@@ -694,7 +1116,7 @@ class MediaPlanController extends Controller
         ]);
         $plan->update(['status' => 'simple_in_progress']);
         $event->referTo((int) $validated['reporter_user_id'], 'reporter', $validated['note'] ?? null);
-        $plan->logWorkflow('event_assigned', (int) $validated['reporter_user_id'], 'أُسندت فعالية «' . $event->event_name . '» إلى المراسل.');
+        $plan->logWorkflow('event_assigned', (int) $validated['reporter_user_id'], 'أُسندت فعالية «'.$event->event_name.'» إلى المراسل.');
 
         return back()->with('success', 'أُسندت الفعالية إلى المراسل.');
     }
@@ -732,7 +1154,7 @@ class MediaPlanController extends Controller
             ]);
 
             $event->completeReferral('reporter');
-            $plan->logWorkflow('not_covered', null, 'لم تتم تغطية «' . $event->event_name . '»: ' . $validated['not_covered_reason']);
+            $plan->logWorkflow('not_covered', null, 'لم تتم تغطية «'.$event->event_name.'»: '.$validated['not_covered_reason']);
 
             $this->autoClosePlan($plan);
 
@@ -753,7 +1175,7 @@ class MediaPlanController extends Controller
         $event->completeReferral('reporter');
         $event->referTo((int) $validated['publisher_user_id'], 'publisher', $validated['coverage_note'] ?? null);
         $plan->logWorkflow('covered', (int) $validated['publisher_user_id'],
-            'تمت تغطية «' . $event->event_name . '' . '» ورفع المواد، وأُحيلت للمونتير/الناشر');
+            'تمت تغطية «'.$event->event_name.''.'» ورفع المواد، وأُحيلت للمونتير/الناشر');
 
         return back()->with('success', 'سُجِّلت التغطية ورُفعت روابط المواد — أُحيلت للمونتير/الناشر للنشر المؤقت.');
     }
@@ -786,8 +1208,8 @@ class MediaPlanController extends Controller
             $covered ? 'covered' : 'not_covered',
             null,
             $covered
-                ? 'سُجلت تغطية فعالية «' . $event->event_name . '».'
-                : 'لم تتم تغطية فعالية «' . $event->event_name . '»: ' . $validated['not_covered_reason'],
+                ? 'سُجلت تغطية فعالية «'.$event->event_name.'».'
+                : 'لم تتم تغطية فعالية «'.$event->event_name.'»: '.$validated['not_covered_reason'],
             'simple_in_progress',
         );
 
@@ -819,7 +1241,7 @@ class MediaPlanController extends Controller
         $event->completeReferral('publisher');
         $event->referTo((int) $validated['refer_to_reviewer_id'], 'preview_review', $validated['note'] ?? null);
         $plan->logWorkflow('preview_published', (int) $validated['refer_to_reviewer_id'],
-            'نشر مؤقت لـ «' . $event->event_name . '» بانتظار مراجعة المالك');
+            'نشر مؤقت لـ «'.$event->event_name.'» بانتظار مراجعة المالك');
 
         return back()->with('success', 'رُفع رابط النشر المؤقت — بانتظار مراجعة مدير المشروع.');
     }
@@ -852,7 +1274,7 @@ class MediaPlanController extends Controller
 
             $event->completeReferral('preview_review');
             $event->referTo((int) $publisherId, 'publisher', $validated['preview_feedback']);
-            $plan->logWorkflow('preview_returned', (int) $publisherId, 'ملاحظات على معاينة «' . $event->event_name . '»: ' . $validated['preview_feedback']);
+            $plan->logWorkflow('preview_returned', (int) $publisherId, 'ملاحظات على معاينة «'.$event->event_name.'»: '.$validated['preview_feedback']);
 
             return back()->with('success', 'أُعيدت الفعالية للناشر مع الملاحظات.');
         }
@@ -866,7 +1288,7 @@ class MediaPlanController extends Controller
 
         $event->completeReferral('preview_review');
         $event->referTo((int) $publisherId, 'publisher', 'موافق على المعاينة — انشر نهائياً');
-        $plan->logWorkflow('preview_approved', (int) $publisherId, 'اعتماد معاينة «' . $event->event_name . '» — بانتظار النشر الدائم');
+        $plan->logWorkflow('preview_approved', (int) $publisherId, 'اعتماد معاينة «'.$event->event_name.'» — بانتظار النشر الدائم');
 
         return back()->with('success', 'اعتمدت المعاينة — أُحيلت للناشر لإدخال روابط النشر الدائم.');
     }
@@ -881,7 +1303,7 @@ class MediaPlanController extends Controller
 
         $validated = $request->validate([
             'platforms' => 'required|array|min:1',
-            'platforms.*.platform' => 'required|in:' . implode(',', array_keys(MediaPlanEvent::PLATFORMS)),
+            'platforms.*.platform' => 'required|in:'.implode(',', array_keys(MediaPlanEvent::PLATFORMS)),
             'platforms.*.url' => 'required|url|max:2000',
         ]);
 
@@ -904,8 +1326,8 @@ class MediaPlanController extends Controller
         ]);
 
         $event->completeReferral('publisher');
-        $plan->logWorkflow('published', null, 'نُشر «' . $event->event_name . '» نهائياً على: '
-            . implode('، ', array_map(fn ($l) => MediaPlanEvent::PLATFORMS[$l['platform']] ?? $l['platform'], $links)));
+        $plan->logWorkflow('published', null, 'نُشر «'.$event->event_name.'» نهائياً على: '
+            .implode('، ', array_map(fn ($l) => MediaPlanEvent::PLATFORMS[$l['platform']] ?? $l['platform'], $links)));
 
         $this->autoClosePlan($plan);
 
@@ -967,7 +1389,7 @@ class MediaPlanController extends Controller
         $event->cancelActiveReferrals('reporter');
         $event->referTo((int) $validated['reporter_user_id'], 'reporter', $validated['note'] ?? null);
         $plan->logWorkflow('rescheduled', (int) $validated['reporter_user_id'],
-            'أُعيدت جدولة «' . $event->event_name . '» إلى ' . $validated['event_date'] . ' ' . $validated['event_time']);
+            'أُعيدت جدولة «'.$event->event_name.'» إلى '.$validated['event_date'].' '.$validated['event_time']);
 
         return back()->with('success', 'أُعيدت جدولة الفعالية وأُرسلت للمراسل في الموعد الجديد.');
     }
@@ -988,7 +1410,7 @@ class MediaPlanController extends Controller
         if (! $plan->allEventsClosed() && ! $request->boolean('force')) {
             $open = $plan->events()->get()->reject(fn ($e) => $e->isClosed())->count();
 
-            return back()->with('error', 'بقيت ' . $open . ' فعالية غير مكتملة — أكمل التغطيات والنشر أو استخدم «إغلاق إجباري» بملاحظة.');
+            return back()->with('error', 'بقيت '.$open.' فعالية غير مكتملة — أكمل التغطيات والنشر أو استخدم «إغلاق إجباري» بملاحظة.');
         }
 
         $plan->update(['status' => 'executed', 'approved_at' => now()]);
@@ -1056,7 +1478,7 @@ class MediaPlanController extends Controller
 
         if ($plan->isSimple()) {
             return view('admin.media-plans.print-simple', [
-                'plan' => $plan->load(['center', 'project', 'creator', 'rowadunaUser', 'events.reporter']),
+                'plan' => $plan->load(['center', 'centers', 'project', 'creator', 'rowadunaUser', 'events.center', 'events.reporter']),
                 'theme' => $theme,
             ]);
         }
@@ -1073,9 +1495,9 @@ class MediaPlanController extends Controller
 
         $theme = $request->get('theme') === 'rowaduna' ? 'rowaduna' : 'rowad';
 
-        $filename = 'media-plan-' . $plan->month_date->format('Y-m') . ($theme === 'rowaduna' ? '-rowaduna' : '') . '.xlsx';
+        $filename = 'media-plan-'.$plan->month_date->format('Y-m').($theme === 'rowaduna' ? '-rowaduna' : '').'.xlsx';
 
-        return Excel::download(new MediaPlanFormExport($plan->load(['center', 'project', 'creator', 'events.reporter', 'events.publisher']), $theme), $filename);
+        return Excel::download(new MediaPlanFormExport($plan->load(['center', 'centers', 'project', 'creator', 'events.center', 'events.reporter', 'events.publisher']), $theme), $filename);
     }
 
     /* ------------------------------------------------------------ guards & helpers */
@@ -1163,7 +1585,7 @@ class MediaPlanController extends Controller
 
             throw ValidationException::withMessages([
                 'reporter_user_id' => 'لا يمكن إسناد التغطية لنفس المراسل في نفس الوقت: لديه فعالية «'
-                    . $conflict->event_name . '» في نفس الموعد (خطة ' . $planMonth . ').',
+                    .$conflict->event_name.'» في نفس الموعد (خطة '.$planMonth.').',
             ]);
         }
     }
@@ -1183,7 +1605,7 @@ class MediaPlanController extends Controller
         $plan->cancelActiveReferrals();
         $plan->logWorkflow('rejected', null, $note, 'rejected');
 
-        return back()->with('error', 'رُفضت الخطة الإعلامية من ' . $label . '.');
+        return back()->with('error', 'رُفضت الخطة الإعلامية من '.$label.'.');
     }
 
     private function ensureVisible(MediaPlan $plan): void
@@ -1196,71 +1618,130 @@ class MediaPlanController extends Controller
 
     private function updateSimplePlan(Request $request, MediaPlan $plan)
     {
-        $validated = $this->validateSimplePlan($request);
-        $centerId = $validated['center_id'] ?? $plan->center_id ?? $this->employeeCenterId();
-        $projectId = $validated['project_id'] ?? $plan->project_id ?? $this->employeeProjectId();
-        if (! $centerId) {
-            throw ValidationException::withMessages(['center_id' => 'اختر مركزاً للخطة حتى يمكن فحص تعارض المواعيد.']);
+        $isSubmit = $request->input('intent', 'submit') !== 'draft';
+        $validated = $this->validateSimplePlan($request, $isSubmit, $plan);
+        $centerIds = $validated['center_ids'];
+        $projectId = $validated['project_id'] ?? $plan->project_id ?? $this->defaultProjectForCurrentUser();
+
+        foreach ($centerIds as $centerId) {
+            $context = new MediaPlan(['center_id' => $centerId, 'project_id' => $projectId, 'workflow_version' => 'simple']);
+            if (! PermissionHelper::canAccessRecord(auth()->user(), MediaPlan::class, 'edit', $context)
+                && ! PermissionHelper::canAccessRecord(auth()->user(), MediaPlan::class, 'create', $context)) {
+                throw ValidationException::withMessages(['center_ids' => 'لا تملك صلاحية تعديل الحزمة ضمن أحد المراكز المحددة.']);
+            }
         }
 
-        $context = new MediaPlan(['center_id' => $centerId, 'project_id' => $projectId, 'workflow_version' => 'simple']);
-        if (! PermissionHelper::canAccessRecord(auth()->user(), MediaPlan::class, 'edit', $context)) {
-            throw ValidationException::withMessages(['center_id' => 'لا تملك صلاحية تعديل الخطة ضمن المركز أو المشروع المحدد.']);
-        }
-        $this->assertProjectsManagerConfigured($context);
-
-        DB::transaction(function () use ($plan, $validated, $centerId, $projectId) {
-            Center::whereKey($centerId)->lockForUpdate()->firstOrFail();
-            $this->assertSimpleScheduleFree($centerId, $validated['events'], $plan->id);
-
+        DB::transaction(function () use ($plan, $validated, $centerIds, $projectId, $isSubmit) {
+            Center::whereIn('id', $centerIds)->lockForUpdate()->get();
             $plan->update([
                 'month_date' => $validated['month_date'],
-                'center_id' => $centerId,
+                'center_id' => $centerIds[0],
                 'project_id' => $projectId,
                 'note' => $validated['note'] ?? null,
+                'status' => $isSubmit ? 'simple_review' : 'simple_draft',
             ]);
+            $plan->centers()->sync($centerIds);
+            $plan->cancelActiveReferrals();
             $plan->events()->delete();
             $this->saveSimpleEvents($plan, $validated['events']);
+
+            if ($isSubmit) {
+                $this->assertProjectsManagerConfigured($plan);
+            }
+
+            $plan->logWorkflow($isSubmit ? 'updated' : 'draft_saved', null,
+                $isSubmit ? 'حُدثت الحزمة وأُحيلت إلى مدير المشاريع' : 'حُفظت تعديلات الحزمة كمسودة',
+                $plan->status);
         });
 
-        return redirect()->route('admin.media-plans.show', $plan)->with('success', 'تم تحديث الخطة وفعالياتها.');
+        return redirect()->route('admin.media-plans.show', $plan)->with('success', $isSubmit
+            ? 'تم تحديث الحزمة وإحالتها إلى مدير المشاريع.'
+            : 'حُفظت تعديلات الحزمة كمسودة.');
     }
 
-    private function validateSimplePlan(Request $request): array
+    private function validateSimplePlan(Request $request, bool $forSubmit, ?MediaPlan $plan = null): array
     {
         $validated = $request->validate([
             'month_date' => 'required|date_format:Y-m',
+            'center_ids' => 'nullable|array',
+            'center_ids.*' => 'integer|exists:centers,id',
             'center_id' => 'nullable|exists:centers,id',
             'project_id' => 'nullable|exists:projects,id',
             'note' => 'nullable|string|max:2000',
-            'events' => 'required|array|min:1',
-            'events.*.event_date' => 'required|date',
-            'events.*.event_time' => 'required|date_format:H:i',
-            'events.*.event_end_time' => 'required|date_format:H:i',
-            'events.*.event_name' => 'required|string|max:255',
-            'events.*.location' => 'nullable|string|max:255',
-            'events.*.coverage_type' => 'nullable|string|max:255',
-            'events.*.notes' => 'nullable|string|max:2000',
-        ], [
-            'events.required' => 'أضف فعالية واحدة على الأقل.',
-            'events.min' => 'أضف فعالية واحدة على الأقل.',
-            'events.*.event_end_time.required' => 'أدخل وقت نهاية الفعالية.',
+            'events' => 'nullable|array',
         ]);
 
-        foreach ($validated['events'] as $index => $event) {
+        $centerIds = array_values(array_unique(array_map('intval', $validated['center_ids'] ?? [])));
+        if ($centerIds === [] && ! empty($validated['center_id'])) {
+            $centerIds = [(int) $validated['center_id']];
+        }
+        if ($centerIds === [] && $plan) {
+            $centerIds = $plan->centerIds();
+        }
+        if ($centerIds === [] && $this->defaultCenterForCurrentUser()) {
+            $centerIds = [(int) $this->defaultCenterForCurrentUser()];
+        }
+        if ($centerIds === []) {
+            throw ValidationException::withMessages(['center_ids' => 'اختر مركزاً واحداً على الأقل للحزمة.']);
+        }
+
+        $rows = array_values($request->input('events', []) ?: []);
+        $events = [];
+        $planMonth = Carbon::parse($validated['month_date'].'-01')->format('Y-m');
+        foreach ($rows as $index => $event) {
+            if (! is_array($event)) {
+                continue;
+            }
+            $hasContent = collect($event)
+                ->except(['center_id'])
+                ->contains(fn ($value) => trim((string) $value) !== '');
+            if (! $hasContent) {
+                continue;
+            }
+
+            $row = Validator::make($event, [
+                'center_id' => 'nullable|integer|exists:centers,id',
+                'event_date' => 'required|date',
+                'event_time' => 'required|date_format:H:i',
+                'event_end_time' => 'required|date_format:H:i',
+                'event_name' => 'required|string|max:255',
+                'location' => 'nullable|string|max:255',
+                'coverage_type' => 'nullable|string|max:255',
+                'notes' => 'nullable|string|max:2000',
+            ], [
+                'event_date.required' => 'أدخل تاريخ الفعالية أو أزل صفها الفارغ.',
+                'event_time.required' => 'أدخل وقت بداية الفعالية.',
+                'event_end_time.required' => 'أدخل وقت نهاية الفعالية.',
+                'event_name.required' => 'أدخل اسم الفعالية.',
+            ]);
+            if ($row->fails()) {
+                throw ValidationException::withMessages(collect($row->errors()->messages())
+                    ->mapWithKeys(fn ($messages, $key) => ["events.$index.$key" => $messages])->all());
+            }
+            $event = $row->validated();
+            if (Carbon::parse($event['event_date'])->format('Y-m') !== $planMonth) {
+                throw ValidationException::withMessages(["events.$index.event_date" => 'يجب أن يكون تاريخ الفعالية ضمن شهر الحزمة.']);
+            }
+            $eventCenter = (int) ($event['center_id'] ?? $centerIds[0]);
+            if (! in_array($eventCenter, $centerIds, true)) {
+                throw ValidationException::withMessages(["events.$index.center_id" => 'اختر مركزاً من مراكز الحزمة.']);
+            }
+            $event['center_id'] = $eventCenter;
             if ($event['event_end_time'] <= $event['event_time']) {
                 throw ValidationException::withMessages([
                     "events.$index.event_end_time" => 'وقت النهاية يجب أن يكون بعد وقت البداية في اليوم نفسه.',
                 ]);
             }
+            $events[] = $event;
         }
-        $validated['events'] = array_values($validated['events']);
-        $validated['month_date'] .= '-01';
 
-        $centerId = $validated['center_id'] ?? $this->employeeCenterId();
-        if (! $centerId) {
-            throw ValidationException::withMessages(['center_id' => 'اختر مركزاً للخطة حتى يمكن فحص تعارض المواعيد.']);
+        if ($forSubmit && $events === []) {
+            throw ValidationException::withMessages(['events' => 'أضف فعالية واحدة على الأقل قبل إحالة الحزمة.']);
         }
+
+        $validated['center_ids'] = $centerIds;
+        $validated['events'] = $events;
+        $validated['month_date'] .= '-01';
 
         return $validated;
     }
@@ -1269,6 +1750,7 @@ class MediaPlanController extends Controller
     {
         $event = $request->validate([
             'event_date' => 'required|date',
+            'center_id' => 'nullable|exists:centers,id',
             'event_time' => 'required|date_format:H:i',
             'event_end_time' => 'required|date_format:H:i',
             'event_name' => 'required|string|max:255',
@@ -1284,55 +1766,6 @@ class MediaPlanController extends Controller
         return $event;
     }
 
-    /** Prevent intersecting reservations in a center, across all projects. */
-    private function assertSimpleScheduleFree(int $centerId, array $events, ?int $excludePlanId = null): void
-    {
-        $previousEvents = [];
-        foreach ($events as $index => $event) {
-            foreach ($previousEvents as $previous) {
-                if ($event['event_date'] === $previous['event_date']
-                    && $event['event_time'] < $previous['event_end_time']
-                    && $event['event_end_time'] > $previous['event_time']) {
-                    throw ValidationException::withMessages([
-                        "events.$index.event_time" => 'يتداخل موعد هذه الفعالية مع فعالية أخرى في الخطة نفسها.',
-                    ]);
-                }
-            }
-            $previousEvents[] = $event;
-
-            $conflict = MediaPlanEvent::query()
-                ->whereDate('event_date', $event['event_date'])
-                ->whereHas('plan', function ($query) use ($centerId, $excludePlanId) {
-                    $query->where('center_id', $centerId)
-                        ->whereNotIn('status', ['rejected', 'simple_rejected'])
-                        ->when($excludePlanId, fn ($q) => $q->where('id', '!=', $excludePlanId));
-                })
-                ->where(function ($query) use ($event) {
-                    // Legacy entries have no known duration; reserve their recorded instant.
-                    $query->where(function ($legacy) use ($event) {
-                        $legacy->whereNull('event_end_time')
-                            ->where('event_time', '>=', $event['event_time'])
-                            ->where('event_time', '<', $event['event_end_time']);
-                    })->orWhere(function ($interval) use ($event) {
-                        $interval->whereNotNull('event_end_time')
-                            ->where('event_time', '<', $event['event_end_time'])
-                            ->where('event_end_time', '>', $event['event_time']);
-                    });
-                })
-                ->with('plan.project')
-                ->first();
-
-            if ($conflict) {
-                throw ValidationException::withMessages([
-                    "events.$index.event_time" => 'يتعارض الموعد مع فعالية «' . $conflict->event_name . '» في الخطة '
-                        . $conflict->plan->month_date->locale('ar')->translatedFormat('F Y')
-                        . ($conflict->plan->project ? ' لمشروع «' . $conflict->plan->project->name . '»' : '')
-                        . ' في المركز نفسه.',
-                ]);
-            }
-        }
-    }
-
     private function saveSimpleEvents(MediaPlan $plan, array $events): void
     {
         foreach ($events as $event) {
@@ -1343,6 +1776,7 @@ class MediaPlanController extends Controller
     private function saveSimpleEvent(MediaPlan $plan, array $event): MediaPlanEvent
     {
         return $plan->events()->create([
+            'center_id' => $event['center_id'] ?? $plan->center_id,
             'event_date' => $event['event_date'],
             'event_time' => $event['event_time'],
             'event_end_time' => $event['event_end_time'],
@@ -1407,11 +1841,11 @@ class MediaPlanController extends Controller
         $messages = [];
 
         foreach ($events as $index => $ev) {
-            $key = $ev['event_date'] . '|' . $ev['event_time'];
+            $key = $ev['event_date'].'|'.$ev['event_time'];
 
             if (isset($seen[$key])) {
-                $messages[] = 'الفعالية "' . ($ev['event_name'] ?? '') . '" في السطر ' . ($index + 1)
-                    . ' تتعارض مع السطر ' . ($seen[$key] + 1) . ' — نفس التاريخ والساعة.';
+                $messages[] = 'الفعالية "'.($ev['event_name'] ?? '').'" في السطر '.($index + 1)
+                    .' تتعارض مع السطر '.($seen[$key] + 1).' — نفس التاريخ والساعة.';
             } else {
                 $seen[$key] = $index;
             }
@@ -1469,5 +1903,46 @@ class MediaPlanController extends Controller
     private function employeeProjectId(): ?int
     {
         return Employee::where('user_id', auth()->id())->value('project_id');
+    }
+
+    private function defaultProjectForCurrentUser(): ?int
+    {
+        $assignedProjects = auth()->user()->groups()
+            ->where('groups.kind', Group::KIND_ROLE)
+            ->where('groups.role_key', Group::ROLE_PROJECT_MANAGER)
+            ->get()
+            ->map(fn ($role) => $role->pivot->project_id ? (int) $role->pivot->project_id : null)
+            ->filter()
+            ->unique()
+            ->values();
+
+        if ($assignedProjects->count() === 1) {
+            return $assignedProjects->first();
+        }
+
+        return $this->employeeProjectId();
+    }
+
+    private function defaultCenterForCurrentUser(): ?int
+    {
+        $assignedCenters = auth()->user()->groups()
+            ->where('groups.kind', Group::KIND_ROLE)
+            ->where('groups.role_key', Group::ROLE_PROJECT_MANAGER)
+            ->get()
+            ->map(fn ($role) => $role->pivot->center_id ? (int) $role->pivot->center_id : null)
+            ->filter()
+            ->unique()
+            ->values();
+
+        if ($assignedCenters->count() === 1) {
+            return $assignedCenters->first();
+        }
+
+        $employeeCenterId = $this->employeeCenterId();
+        if ($assignedCenters->count() > 1) {
+            return $employeeCenterId && $assignedCenters->contains($employeeCenterId) ? $employeeCenterId : null;
+        }
+
+        return $employeeCenterId;
     }
 }

@@ -4,16 +4,22 @@ namespace App\Http\Controllers\Admin\ProjectDocs;
 
 use App\Helpers\PermissionHelper;
 use App\Http\Controllers\Controller;
+use App\Models\Admin\Center;
+use App\Models\Admin\Group;
 use App\Models\Admin\Project;
-use App\Models\Admin\ProjectPath;
 use App\Models\Admin\ProjectDocs\AnnexDocument;
-use App\Models\Admin\ProjectDocs\AnnexDocumentBlock;
 use App\Models\Admin\ProjectDocs\AnnexTemplate;
 use App\Models\Admin\ProjectDocs\UploadedDocument;
+use App\Models\Admin\ProjectPath;
 use App\Models\User;
+use App\Support\ProjectManagerProjectAccess;
+use App\Support\ProjectsManagerAccess;
 use Illuminate\Http\Request;
+use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
+use Illuminate\Validation\Rule;
 
 class AnnexDocumentController extends Controller
 {
@@ -21,7 +27,7 @@ class AnnexDocumentController extends Controller
     {
         $this->middleware('permission:App\Models\Admin\ProjectDocs\AnnexDocument,view')->only(['show', 'printDocument', 'file']);
         $this->middleware('permission:App\Models\Admin\ProjectDocs\AnnexDocument,create')->only(['create', 'store', 'duplicate']);
-        $this->middleware('permission:App\Models\Admin\ProjectDocs\AnnexDocument,edit')->only(['edit', 'update', 'submit', 'reopen', 'signoff', 'reassign']);
+        $this->middleware('permission:App\Models\Admin\ProjectDocs\AnnexDocument,edit')->only(['edit', 'update', 'submit', 'reopen', 'reopenApproved', 'signoff', 'reassign']);
         $this->middleware('permission:App\Models\Admin\ProjectDocs\AnnexDocument,delete')->only(['destroy']);
     }
 
@@ -75,8 +81,8 @@ class AnnexDocumentController extends Controller
             $filters['year'] = null;
         }
         if ($filters['year'] && ! $periodFromMonth && ! $periodToMonth) {
-            $periodFromMonth = $filters['year'] . '-01';
-            $periodToMonth = $filters['year'] . '-12';
+            $periodFromMonth = $filters['year'].'-01';
+            $periodToMonth = $filters['year'].'-12';
         }
 
         if ($periodFromMonth && $periodToMonth && $periodFromMonth > $periodToMonth) {
@@ -85,14 +91,17 @@ class AnnexDocumentController extends Controller
             $filters['period_to'] = $periodToMonth;
         }
 
-        $periodFrom = $periodFromMonth ? $periodFromMonth . '-01' : null;
+        $periodFrom = $periodFromMonth ? $periodFromMonth.'-01' : null;
         $periodTo = $periodToMonth
-            ? (new \DateTimeImmutable($periodToMonth . '-01'))->modify('last day of this month')->format('Y-m-d')
+            ? (new \DateTimeImmutable($periodToMonth.'-01'))->modify('last day of this month')->format('Y-m-d')
             : null;
 
         $perPageOptions = [10, 15, 25, 50, 100];
         $requestedPerPage = (int) $request->query('per_page', 15);
         $perPage = in_array($requestedPerPage, $perPageOptions, true) ? $requestedPerPage : 15;
+        $managerVisibleDocumentIds = $user->type !== 'super-admin' && ProjectsManagerAccess::isProjectsManager($user)
+            ? $this->projectsManagerVisibleDocumentIds($user)
+            : null;
 
         $queries = [];
 
@@ -107,6 +116,7 @@ class AnnexDocumentController extends Controller
                 ->when($filters['path_id'], fn ($q, $v) => $q->whereHas('project', fn ($p) => $p->where('path_id', $v)))
                 ->when($filters['center_id'], fn ($q, $v) => $q->where('annex_documents.center_id', $v))
                 ->when($filters['template_id'], fn ($q, $v) => $q->where('annex_documents.template_id', $v))
+                ->when($managerVisibleDocumentIds !== null, fn ($q) => $q->whereIn('annex_documents.id', $managerVisibleDocumentIds ?: [-1]))
                 ->when($periodFrom, fn ($q) => $q->whereNotNull('annex_documents.period_start')->where('annex_documents.period_start', '<=', $periodTo ?? '9999-12-31'))
                 ->when($periodFrom, fn ($q) => $q->where('annex_documents.period_end', '>=', $periodFrom))
                 ->when(! $periodFrom && $periodTo, fn ($q) => $q->whereNotNull('annex_documents.period_start')->where('annex_documents.period_start', '<=', $periodTo))
@@ -155,7 +165,7 @@ class AnnexDocumentController extends Controller
         }
 
         if ($queries === []) {
-            $documents = new \Illuminate\Pagination\LengthAwarePaginator(
+            $documents = new LengthAwarePaginator(
                 collect(), 0, $perPage, 1, ['path' => $request->url(), 'query' => $request->query()]
             );
         } else {
@@ -229,19 +239,32 @@ class AnnexDocumentController extends Controller
             'projects' => Project::ordered()->with('path')->get(),
             'paths' => ProjectPath::ordered()->get(),
             'templates' => AnnexTemplate::orderBy('title_ar')->get(),
-            'centers' => \App\Models\Admin\Center::orderBy('name')->get(),
+            'centers' => Center::orderBy('name')->get(),
             'categories' => UploadedDocument::CATEGORIES,
-            'typeCounts' => $this->unifiedTypeCounts($user, $canDocs, $canArchive),
+            'typeCounts' => $this->unifiedTypeCounts($user, $canDocs, $canArchive, $managerVisibleDocumentIds),
         ]);
     }
 
-    private function unifiedTypeCounts($user, bool $canDocs, bool $canArchive): array
+    private function projectsManagerVisibleDocumentIds(User $user): array
+    {
+        return AnnexDocument::query()
+            ->where(fn ($q) => $q->where('created_by', $user->id)
+                ->orWhere('assigned_to', $user->id)
+                ->orWhere('review_role_key', Group::ROLE_PROJECTS_MANAGER))
+            ->get()
+            ->filter(fn (AnnexDocument $document) => ProjectsManagerAccess::canViewRecord($user, AnnexDocument::class, $document))
+            ->modelKeys();
+    }
+
+    private function unifiedTypeCounts($user, bool $canDocs, bool $canArchive, ?array $managerVisibleDocumentIds = null): array
     {
         $counts = ['all' => 0, 'structured' => 0, 'external' => 0, 'archive' => 0];
 
         if ($canDocs) {
             $scope = PermissionHelper::getEffectiveScope($user, AnnexDocument::class);
-            $base = fn () => AnnexDocument::query()->when(! $scope['sees_all'], fn ($q) => $q->whereIn('project_id', $scope['project_ids']));
+            $base = fn () => AnnexDocument::query()
+                ->when(! $scope['sees_all'], fn ($q) => $q->whereIn('project_id', $scope['project_ids']))
+                ->when($managerVisibleDocumentIds !== null, fn ($q) => $q->whereIn('id', $managerVisibleDocumentIds ?: [-1]));
 
             $counts['structured'] = (clone $base())->where('document_kind', 'structured')->count();
             $counts['external'] = (clone $base())->where('document_kind', 'external')->count();
@@ -277,26 +300,35 @@ class AnnexDocumentController extends Controller
     public function create()
     {
         $templates = AnnexTemplate::where('is_active', true)->orderBy('title_ar')->get();
-        $projects = Project::ordered()->get();
+        $projects = ProjectManagerProjectAccess::projects(auth()->user(), AnnexDocument::class);
+        $defaultProjectId = $projects->count() === 1 ? $projects->first()->id : null;
         $categories = UploadedDocument::CATEGORIES;
 
-        return view('admin.project-docs.documents.form', compact('templates', 'projects', 'categories'));
+        return view('admin.project-docs.documents.form', compact('templates', 'projects', 'categories', 'defaultProjectId'));
     }
 
     public function store(Request $request)
     {
+        $projectIds = ProjectManagerProjectAccess::projects(auth()->user(), AnnexDocument::class)
+            ->pluck('id')->map(fn ($id) => (int) $id)->all();
+        $projectRules = auth()->user()->type === 'super-admin'
+            ? ['nullable', 'integer', 'exists:projects,id']
+            : ['required', 'integer', Rule::in($projectIds)];
+
         $validated = $request->validate([
-            'mode' => ['required', \Illuminate\Validation\Rule::in(['structured', 'external'])],
+            'mode' => ['required', Rule::in(['structured', 'external'])],
             'template_id' => 'required_if:mode,structured|nullable|exists:annex_templates,id',
             'title' => 'nullable|string|max:255',
-            'project_id' => 'nullable|exists:projects,id',
+            'project_id' => $projectRules,
             'period' => 'nullable|string|max:40',
             'period_start' => 'nullable|required_with:period_end|date_format:Y-m',
             'period_end' => 'nullable|date_format:Y-m|after_or_equal:period_start',
-            'category' => 'required_if:mode,external|nullable|string|in:' . implode(',', array_keys(UploadedDocument::CATEGORIES)),
+            'category' => 'required_if:mode,external|nullable|string|in:'.implode(',', array_keys(UploadedDocument::CATEGORIES)),
             'document_date' => 'nullable|date',
             'file' => 'required_if:mode,external|nullable|file|mimes:pdf|max:25600',
         ], [
+            'project_id.required' => 'اختر مشروعاً من المشاريع المسندة إليك كمدير مشروع.',
+            'project_id.in' => 'اختر مشروعاً من المشاريع المسندة إليك كمدير مشروع.',
             'file.required_if' => 'الملف مطلوب للوثيقة الخارجية.',
             'file.mimes' => 'يسمح بملفات PDF فقط.',
             'file.max' => 'حجم الملف يتجاوز 25 ميجابايت.',
@@ -315,7 +347,7 @@ class AnnexDocumentController extends Controller
         $document = AnnexDocument::create([
             'template_id' => $template->id,
             'template_version' => $template->version,
-            'title' => $validated['title'] ?? null,
+            'title' => ! empty($validated['title']) ? $validated['title'] : $template->title_ar,
             'project_id' => $validated['project_id'] ?? null,
             ...$periodData,
             'status' => 'draft',
@@ -337,7 +369,7 @@ class AnnexDocumentController extends Controller
             ]);
         }
 
-        $document->logWorkflow('create', null, 'تم إنشاء وثيقة من قالب: ' . $template->title_ar, 'draft');
+        $document->logWorkflow('create', null, 'تم إنشاء وثيقة من قالب: '.$template->title_ar, 'draft');
 
         return redirect()->route('admin.project-docs.documents.edit', $document)
             ->with('success', 'تم إنشاء الوثيقة — ابدأ بتعبئة أقسامها');
@@ -370,7 +402,7 @@ class AnnexDocumentController extends Controller
         $file = $request->file('file');
         $path = $file->storeAs(
             'document-archive',
-            date('Y-m') . '-' . \Illuminate\Support\Str::random(10) . '.pdf',
+            date('Y-m').'-'.Str::random(10).'.pdf',
             'public'
         );
 
@@ -387,7 +419,7 @@ class AnnexDocumentController extends Controller
             'uploaded_by' => auth()->id(),
         ]);
 
-        $document->logWorkflow('create', null, 'إنشاء وثيقة ملف خارجي (' . $archived->file_name . ')', 'draft');
+        $document->logWorkflow('create', null, 'إنشاء وثيقة ملف خارجي ('.$archived->file_name.')', 'draft');
 
         return redirect()->route('admin.project-docs.documents.show', $document)
             ->with('success', 'تم إنشاء الوثيقة من الملف المرفوع');
@@ -408,11 +440,11 @@ class AnnexDocumentController extends Controller
         }
 
         $endMonth = $endMonth ?: $startMonth;
-        $start = new \DateTimeImmutable($startMonth . '-01');
-        $end = (new \DateTimeImmutable($endMonth . '-01'))->modify('last day of this month');
+        $start = new \DateTimeImmutable($startMonth.'-01');
+        $end = (new \DateTimeImmutable($endMonth.'-01'))->modify('last day of this month');
 
         return [
-            'period' => $startMonth === $endMonth ? $startMonth : $startMonth . ' — ' . $endMonth,
+            'period' => $startMonth === $endMonth ? $startMonth : $startMonth.' — '.$endMonth,
             'period_start' => $start->format('Y-m-d'),
             'period_end' => $end->format('Y-m-d'),
         ];
@@ -424,13 +456,17 @@ class AnnexDocumentController extends Controller
             return back()->with('error', 'لا يمكن نسخ وثيقة ملف خارجي — أنشئ وثيقة جديدة بملفها');
         }
 
+        abort_unless(ProjectManagerProjectAccess::canCreateForProject(
+            auth()->user(), AnnexDocument::class, $document->project_id ? (int) $document->project_id : null
+        ), 403, 'لا يمكنك إنشاء وثيقة لمشروع غير مسند إليك.');
+
         $pageCount = max(1, (int) $document->page_count);
         $template = $document->template;
 
         $copy = AnnexDocument::create([
             'template_id' => $document->template_id,
             'template_version' => $document->template_version,
-            'title' => trim(($document->title ?: ($template?->title_ar ?? 'وثيقة')) . ' — نسخة'),
+            'title' => trim(($document->title ?: ($template?->title_ar ?? 'وثيقة')).' — نسخة'),
             'project_id' => $document->project_id,
             'period' => $document->period,
             'period_start' => $document->period_start,
@@ -469,7 +505,7 @@ class AnnexDocumentController extends Controller
             }
         }
 
-        $copy->logWorkflow('create', null, 'نسخة من الوثيقة #' . $document->id . ' قابلة للتعديل', 'draft');
+        $copy->logWorkflow('create', null, 'نسخة من الوثيقة #'.$document->id.' قابلة للتعديل', 'draft');
 
         return redirect()->route('admin.project-docs.documents.edit', $copy)
             ->with('success', 'تم إنشاء نسخة من الوثيقة — عدّلها كما تريد');
@@ -477,10 +513,12 @@ class AnnexDocumentController extends Controller
 
     public function show(AnnexDocument $document)
     {
+        abort_unless(ProjectsManagerAccess::canViewRecord(auth()->user(), AnnexDocument::class, $document), 403);
+
         $document->load(['template', 'project', 'creator', 'assignee', 'blocks.updater', 'signoffs.user', 'workflowActions.fromUser', 'workflowActions.toUser', 'linkedFiles']);
 
         // قائمة المستخدمين لمنسدلة الإحالة (عند الإرسال أو إعادة الإحالة)
-        $reviewers = in_array($document->status, ['draft', 'under_review'], true)
+        $reviewers = $document->status === 'under_review' && $document->review_role_key !== Group::ROLE_PROJECTS_MANAGER
             ? User::orderBy('name')->get()
             : collect();
 
@@ -489,6 +527,8 @@ class AnnexDocumentController extends Controller
 
     public function edit(AnnexDocument $document)
     {
+        abort_unless(ProjectsManagerAccess::canViewRecord(auth()->user(), AnnexDocument::class, $document), 403);
+
         if ($document->isExternal()) {
             return redirect()->route('admin.project-docs.documents.show', $document)
                 ->with('error', 'وثيقة الملف الخارجي لا تحتوي أقساماً للتعبئة — تُدار من صفحة العرض');
@@ -506,6 +546,8 @@ class AnnexDocumentController extends Controller
 
     public function update(Request $request, AnnexDocument $document)
     {
+        abort_unless(ProjectsManagerAccess::canViewRecord(auth()->user(), AnnexDocument::class, $document), 403);
+
         if (in_array($document->status, ['under_review', 'approved'], true)) {
             return back()->with('error', 'الوثيقة ليست في حالة قابلة للتعديل حالياً');
         }
@@ -543,11 +585,11 @@ class AnnexDocumentController extends Controller
 
         if ($request->hasFile('cover_image')) {
             if ($document->cover_path) {
-                \Illuminate\Support\Facades\Storage::disk('public')->delete($document->cover_path);
+                Storage::disk('public')->delete($document->cover_path);
             }
             $document->update(['cover_path' => $request->file('cover_image')->store('doc-covers', 'public')]);
         } elseif (! empty($coverInput['remove_cover']) && $document->cover_path) {
-            \Illuminate\Support\Facades\Storage::disk('public')->delete($document->cover_path);
+            Storage::disk('public')->delete($document->cover_path);
             $document->update(['cover_path' => null]);
         }
 
@@ -569,7 +611,7 @@ class AnnexDocumentController extends Controller
 
             $value = $this->extractValue($section['type'] ?? 'paragraph', $blocksInput[$key] ?? []);
             $shouldLock = ! empty($locksInput[$key]);
-            $pageNumber = max(1, min((int) ($locksInput[$key . '_page'] ?? ($block?->page_number ?? 1)), $pageCount));
+            $pageNumber = max(1, min((int) ($locksInput[$key.'_page'] ?? ($block?->page_number ?? 1)), $pageCount));
 
             if ($block) {
                 $block->update([
@@ -588,40 +630,68 @@ class AnnexDocumentController extends Controller
 
     public function submit(Request $request, AnnexDocument $document)
     {
+        abort_unless(ProjectManagerProjectAccess::canCreateForProject(
+            auth()->user(), AnnexDocument::class, $document->project_id ? (int) $document->project_id : null
+        ), 403, 'إحالة الوثيقة للمراجعة متاحة لمدير المشروع المسند إليه فقط.');
+
         $missing = $document->missingSections();
 
         if (! empty($missing)) {
-            return back()->with('error', 'أقسام ناقصة قبل الإرسال: ' . implode('، ', $missing));
+            return back()->with('error', 'أقسام ناقصة قبل الإرسال: '.implode('، ', $missing));
         }
 
-        $validated = $request->validate([
-            'reviewer_id' => 'required|exists:users,id',
-        ], [
-            'reviewer_id.required' => 'اختر المُحال إليه للمراجعة قبل الإرسال.',
-        ]);
+        ProjectsManagerAccess::assertConfigured(AnnexDocument::class, $document);
 
         $document->blocks()->update(['locked' => true]);
         $document->update([
             'status' => 'under_review',
-            'assigned_to' => (int) $validated['reviewer_id'],
+            'assigned_to' => null,
+            'review_role_key' => Group::ROLE_PROJECTS_MANAGER,
         ]);
-        $document->logWorkflow('submit', (int) $validated['reviewer_id'], 'أُرسلت الوثيقة للمراجعة', 'under_review');
+        $document->logWorkflow('submit', null, 'أُرسلت الوثيقة للمراجعة إلى دور مدير المشاريع', 'under_review');
 
-        return back()->with('success', 'أُرسلت الوثيقة للمراجعة — أقسامها مقفلة، محالة إلى ' . ($document->assignee?->name ?? ''));
+        return back()->with('success', 'أُرسلت الوثيقة للمراجعة إلى دور مدير المشاريع — أقسامها مقفلة');
     }
 
     public function reopen(AnnexDocument $document)
     {
+        abort_unless(ProjectsManagerAccess::canViewRecord(auth()->user(), AnnexDocument::class, $document), 403);
+
         if ($document->status !== 'rejected') {
             return back()->with('error', 'إعادة الفتح متاحة فقط للوثائق المرفوضة');
         }
 
         $document->blocks()->update(['locked' => false]);
-        $document->update(['status' => 'draft', 'signed_at' => null, 'assigned_to' => null]);
+        $document->update(['status' => 'draft', 'signed_at' => null, 'assigned_to' => null, 'review_role_key' => null]);
         $document->logWorkflow('reopen', null, 'أُعيد فتح الوثيقة للتعديل — تُلغى الإحالة السابقة', 'draft');
 
         return redirect()->route('admin.project-docs.documents.edit', $document)
             ->with('success', 'أُعيد فتح الوثيقة للتعديل');
+    }
+
+    public function reopenApproved(AnnexDocument $document)
+    {
+        abort_unless(ProjectsManagerAccess::canManageRecord(auth()->user(), AnnexDocument::class, $document), 403);
+
+        if ($document->isExternal()) {
+            return back()->with('error', 'إعادة فتح التعديل متاحة للوثائق المنظّمة فقط');
+        }
+
+        if ($document->status !== 'approved') {
+            return back()->with('error', 'إعادة فتح التعديل متاحة للوثائق المعتمدة فقط');
+        }
+
+        $document->blocks()->update(['locked' => false]);
+        $document->update([
+            'status' => 'draft',
+            'signed_at' => null,
+            'assigned_to' => null,
+            'review_role_key' => null,
+        ]);
+        $document->logWorkflow('reopen', null, 'أُعيد فتح الوثيقة المعتمدة للتعديل بواسطة إدارة المشاريع', 'draft');
+
+        return redirect()->route('admin.project-docs.documents.index')
+            ->with('success', 'أُعيد فتح الوثيقة للتعديل. ستختفي من قائمتك حتى يُكمل مدير المشروع التعديل ويعيد إحالتها إلى إدارة المشاريع.');
     }
 
     public function signoff(Request $request, AnnexDocument $document)
@@ -643,9 +713,13 @@ class AnnexDocumentController extends Controller
         // والتعليق أثناء المراجعة كذلك. خارج المراجعة يبقى التعليق مفتوحاً لأصحاب edit.
         $requiresAssignee = in_array($validated['action'], ['approve', 'reject'], true)
             || ($validated['action'] === 'comment' && $document->status === 'under_review');
-        if ($requiresAssignee && (int) $document->assigned_to !== (int) auth()->id()) {
+        if ($requiresAssignee && $document->review_role_key === Group::ROLE_PROJECTS_MANAGER) {
+            if (! ProjectsManagerAccess::canManageRecord(auth()->user(), AnnexDocument::class, $document)) {
+                return back()->with('error', 'الاعتماد والتعليق أثناء المراجعة متاحان لأعضاء دور مدير المشاريع المخولين ضمن نطاق الوثيقة فقط');
+            }
+        } elseif ($requiresAssignee && (int) $document->assigned_to !== (int) auth()->id()) {
             return back()->with('error', $document->assigned_to
-                ? 'هذه الوثيقة مُحال إليها إلى ' . ($document->assignee?->name ?? 'مستخدم آخر') . ' — لا يملك غيره الاعتماد أو التعليق'
+                ? 'هذه الوثيقة مُحال إليها إلى '.($document->assignee?->name ?? 'مستخدم آخر').' — لا يملك غيره الاعتماد أو التعليق'
                 : 'هذه الوثيقة غير مُحال إليها (أُرسلت قبل نظام الإحالة) — لا يمكن اعتمادها قبل إعادة الإحالة');
         }
 
@@ -685,6 +759,10 @@ class AnnexDocumentController extends Controller
      */
     public function reassign(Request $request, AnnexDocument $document)
     {
+        if ($document->review_role_key === Group::ROLE_PROJECTS_MANAGER) {
+            return back()->with('error', 'الوثيقة مُحالة إلى دور مدير المشاريع ولا تحتاج إلى إعادة إحالة فردية');
+        }
+
         $actor = auth()->user();
         $isCurrentAssignee = $document->assigned_to !== null && (int) $document->assigned_to === (int) $actor->id;
 
@@ -703,14 +781,16 @@ class AnnexDocumentController extends Controller
         ]);
 
         $newReviewerId = (int) $validated['reviewer_id'];
-        $document->update(['assigned_to' => $newReviewerId]);
-        $document->logWorkflow('reassign', $newReviewerId, 'أُعيدت الإحالة إلى ' . ($document->assignee?->name ?? ''), 'under_review');
+        $document->update(['assigned_to' => $newReviewerId, 'review_role_key' => null]);
+        $document->logWorkflow('reassign', $newReviewerId, 'أُعيدت الإحالة إلى '.($document->assignee?->name ?? ''), 'under_review');
 
-        return back()->with('success', 'أُعيدت الإحالة إلى ' . ($document->assignee?->name ?? ''));
+        return back()->with('success', 'أُعيدت الإحالة إلى '.($document->assignee?->name ?? ''));
     }
 
     public function printDocument(AnnexDocument $document)
     {
+        abort_unless(ProjectsManagerAccess::canViewRecord(auth()->user(), AnnexDocument::class, $document), 403);
+
         if ($document->isExternal()) {
             return $this->file($document);
         }
@@ -725,25 +805,28 @@ class AnnexDocumentController extends Controller
      */
     public function file(AnnexDocument $document)
     {
+        abort_unless(ProjectsManagerAccess::canViewRecord(auth()->user(), AnnexDocument::class, $document), 403);
+
         abort_unless($document->isExternal(), 404, 'هذه الوثيقة بلا ملف خارجي.');
 
         $source = $document->sourceFile();
 
         abort_unless($source && Storage::disk('public')->exists($source->file_path), 404, 'الملف الأصلي غير متاح.');
 
-        return Storage::disk('public')->download($source->file_path, $source->file_name ?: ($document->title . '.pdf'));
+        return Storage::disk('public')->download($source->file_path, $source->file_name ?: ($document->title.'.pdf'));
     }
 
     public function destroy(AnnexDocument $document)
     {
         $user = auth()->user();
-
-        if ($document->status !== 'draft') {
-            return back()->with('error', 'لا يمكن حذف وثيقة خارج حالة المسودة');
-        }
+        abort_unless(ProjectsManagerAccess::canViewRecord($user, AnnexDocument::class, $document), 403);
 
         if (! PermissionHelper::canAccessRecord($user, AnnexDocument::class, 'delete', $document)) {
             return back()->with('error', 'لا تملك صلاحية حذف هذه الوثيقة أو أنها خارج نطاق صلاحياتك');
+        }
+
+        if ($user->type !== 'super-admin' && ! in_array($document->status, ['draft', 'rejected'], true)) {
+            return back()->with('error', 'لا يمكن حذف الوثيقة في حالتي المراجعة والاعتماد إلا من قبل مدير النظام');
         }
 
         $document->delete();

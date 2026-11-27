@@ -19,10 +19,11 @@ class AnnexDocument extends Model
     protected $fillable = [
         'template_id', 'template_version', 'title',
         'project_id', 'period', 'period_start', 'period_end', 'status', 'document_kind', 'page_count', 'data', 'cover_path',
-        'created_by', 'assigned_to', 'signed_at',
+        'created_by', 'assigned_to', 'review_role_key', 'signed_at',
     ];
 
     public const KIND_STRUCTURED = 'structured';
+
     public const KIND_EXTERNAL = 'external';
 
     public const EXTERNAL_TEMPLATE_KEY = 'uploaded-external';
@@ -104,7 +105,7 @@ class AnnexDocument extends Model
             return $start->translatedFormat('F Y');
         }
 
-        return $start->translatedFormat('F Y') . ' — ' . $end->translatedFormat('F Y');
+        return $start->translatedFormat('F Y').' — '.$end->translatedFormat('F Y');
     }
 
     public static function externalTemplate(): AnnexTemplate
@@ -171,6 +172,7 @@ class AnnexDocument extends Model
     public function isLocked($section): bool
     {
         $block = $this->blocks->firstWhere('block_key', $section['key'] ?? null);
+
         return $block && $block->locked;
     }
 

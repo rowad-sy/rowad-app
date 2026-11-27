@@ -5,7 +5,7 @@
 @section('content')
 @php
     $statusLabels = \App\Models\Admin\MediaPlan::STATUSES;
-    $statusColors = ['simple_review' => 'warning text-dark', 'simple_rowaduna' => 'info', 'simple_in_progress' => 'primary', 'simple_completed' => 'success', 'simple_rejected' => 'danger'];
+    $statusColors = ['simple_draft' => 'secondary', 'simple_review' => 'warning text-dark', 'simple_rowaduna' => 'info', 'simple_in_progress' => 'primary', 'simple_completed' => 'success', 'simple_rejected' => 'danger'];
     $statusTone = (function ($c) { foreach (['success' => 'success', 'danger' => 'danger', 'warning' => 'warning', 'info' => 'info', 'primary' => 'brand'] as $key => $tone) { if (str_contains((string) $c, $key)) return $tone; } return 'neutral'; })($statusColors[$plan->status] ?? '');
     $allReported = $plan->events->isNotEmpty() && $plan->events->every(fn ($event) => in_array($event->coverage_status, ['covered', 'not_covered'], true));
     $themeQuery = request('theme') === 'rowaduna' ? ['theme' => 'rowaduna'] : [];
@@ -17,16 +17,24 @@
     <x-audit-history :model="'App\Models\Admin\MediaPlan'" :model-id="$plan->id" />
     <a href="{{ route('admin.media-plans.print', array_merge([$plan], $themeQuery)) }}" class="btn btn-outline-dark" target="_blank"><i class="bi bi-printer me-1" aria-hidden="true"></i> طباعة / PDF</a>
     <a href="{{ route('admin.media-plans.export', array_merge([$plan], $themeQuery)) }}" class="btn btn-outline-success"><i class="bi bi-file-earmark-spreadsheet me-1" aria-hidden="true"></i> Excel</a>
-    @if ($plan->status === 'simple_review' && (int) $plan->created_by === (int) auth()->id())
-        @canPermission('App\Models\Admin\MediaPlan', 'edit')
+    @if (in_array($plan->status, ['simple_draft', 'simple_review'], true) && (int) $plan->created_by === (int) auth()->id())
         <a href="{{ route('admin.media-plans.edit', $plan) }}" class="btn btn-primary"><i class="bi bi-pencil me-1" aria-hidden="true"></i> تعديل</a>
-        @endcanPermission
+    @endif
+    @if ($plan->status !== 'simple_draft')
+        <form method="POST" action="{{ route('admin.media-plans.clone', $plan) }}" class="d-flex gap-1 align-items-center">
+            @csrf
+            <input type="month" name="month_date" class="form-control form-control-sm" value="{{ now()->addMonth()->format('Y-m') }}" required aria-label="شهر النسخة الجديدة">
+            <button class="btn btn-outline-primary text-nowrap"><i class="bi bi-copy me-1"></i> نسخ كمسودة</button>
+        </form>
     @endif
     <a href="{{ route('admin.media-plans.index') }}" class="btn btn-outline-secondary">عودة</a>
 </x-page-header>
 
 @if ($plan->isLocked() && $plan->locked_at)
 <div class="alert alert-warning py-2 small"><i class="bi bi-lock-fill me-1" aria-hidden="true"></i> اعتُمدت الخطة وأصبحت مقفلة؛ لا يمكن تعديل بياناتها.</div>
+@endif
+@if ($plan->status === 'simple_draft')
+<div class="alert alert-secondary py-2 small"><i class="bi bi-file-earmark me-1" aria-hidden="true"></i> هذه الحزمة مسودة؛ أضف أو عدّل الفعاليات ثم احفظها كمسودة أو أحلها لمدير المشاريع.</div>
 @endif
 @if ($plan->status === 'simple_rejected' && $plan->reason)
 <div class="alert alert-danger py-2"><strong>سبب الرفض:</strong> {{ $plan->reason }}</div>
@@ -40,7 +48,7 @@
             <div class="p-3">
                 <table class="table table-bordered table-sm mb-0">
                     <tr><th>الشهر</th><td>{{ $plan->month_date->locale('ar')->translatedFormat('F Y') }}</td></tr>
-                    <tr><th>المركز</th><td>{{ $plan->center?->name ?? '—' }}</td></tr>
+                    <tr><th>المراكز</th><td>{{ $plan->centers->isNotEmpty() ? $plan->centers->pluck('name')->join('، ') : ($plan->center?->name ?? '—') }}</td></tr>
                     <tr><th>المشروع</th><td>{{ $plan->project?->name ?? '—' }}</td></tr>
                     <tr><th>أنشأها</th><td>{{ $plan->creator?->name ?? '—' }}</td></tr>
                     <tr><th>مسؤول روادنا</th><td>{{ $plan->rowadunaUser?->name ?? '—' }}</td></tr>
@@ -53,16 +61,18 @@
             <div class="p-3 border-bottom"><h5 class="mb-0">الفعاليات والتغطية ({{ $plan->events->count() }})</h5></div>
             <div class="table-responsive">
                 <table class="table table-hover align-middle mb-0">
-                    <thead><tr><th>التاريخ</th><th>الوقت</th><th>الفعالية</th><th>الموقع / نوع التغطية</th><th>الحالة والنتيجة</th><th>المراسل</th></tr></thead>
+                    <thead><tr><th>التاريخ</th><th>الوقت</th><th>المركز</th><th>الفعالية</th><th>الموقع / نوع التغطية</th><th>الحالة والنتيجة</th><th>المراسل</th></tr></thead>
                     <tbody>
                     @forelse ($plan->events as $event)
                         @php
                             $isReporter = (int) $event->refer_to_reporter_id === (int) auth()->id();
                             $coverageLabel = \App\Models\Admin\MediaPlanEvent::COVERAGE_STATUSES[$event->coverage_status] ?? $event->coverage_status;
+                            $eventReporters = $reportersByEvent->get($event->id, collect());
                         @endphp
                         <tr>
                             <td class="text-nowrap">{{ $event->event_date->format('Y-m-d') }}<br><small class="text-muted">{{ $event->day }}</small></td>
                             <td class="text-nowrap">{{ substr((string) $event->event_time, 0, 5) }}–{{ $event->event_end_time ? substr((string) $event->event_end_time, 0, 5) : '—' }}</td>
+                            <td>{{ $event->center?->name ?? $plan->center?->name ?? '—' }}</td>
                             <td>{{ $event->event_name }}@if($event->notes)<div class="small text-muted">{{ $event->notes }}</div>@endif</td>
                             <td>{{ $event->location ?: '—' }}@if($event->coverage_type)<div class="small text-muted">{{ $event->coverage_type }}</div>@endif</td>
                             <td style="min-width:230px">
@@ -76,7 +86,7 @@
                                     <div class="input-group input-group-sm">
                                         <select name="reporter_user_id" class="form-select user-picker" required>
                                             <option value="">إسناد إلى مراسل…</option>
-                                            @foreach ($reporters as $reporter)
+                                            @foreach ($eventReporters as $reporter)
                                                 <option value="{{ $reporter->id }}" @selected((int) $event->refer_to_reporter_id === (int) $reporter->id)>{{ $reporter->name }}</option>
                                             @endforeach
                                         </select>
@@ -103,7 +113,7 @@
                             <td>{{ $event->reporter?->name ?? 'لم يُسند بعد' }}</td>
                         </tr>
                     @empty
-                        <x-empty-row colspan="6" title="لا توجد فعاليات" />
+                        <x-empty-row colspan="7" title="لا توجد فعاليات" />
                     @endforelse
                     </tbody>
                 </table>
@@ -179,7 +189,7 @@
         <div class="table-container">
             <div class="p-3 border-bottom"><h5 class="mb-0">مسار الخطة</h5></div>
             <div class="p-3 small text-muted">
-                <p>1) مدير المشروع ينشئ الخطة، وتصل إلى دور مدير المشاريع.</p>
+                <p>1) مدير المشروع ينشئ الحزمة لعدة مراكز، ويحيلها مرة واحدة إلى مدير المشاريع.</p>
                 <p>2) مدير المشاريع يعتمدها وينهيها، أو يحيلها اختيارياً إلى روادنا.</p>
                 <p>3) مسؤول روادنا يعيّن مراسلاً لكل فعالية.</p>
                 <p>4) المراسل يسجل التغطية أو سبب عدمها؛ ثم يغلق مسؤول روادنا الخطة.</p>

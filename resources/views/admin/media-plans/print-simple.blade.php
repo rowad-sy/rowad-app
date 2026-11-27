@@ -21,12 +21,12 @@
     <header>
         <h1>{{ $theme === 'rowaduna' ? 'روادنا — الخطة الإعلامية' : 'مؤسسة الرواد للتعاون والتنمية — الخطة الإعلامية' }}</h1>
         <div class="meta">
-            الشهر: {{ $plan->month_date->locale('ar')->translatedFormat('F Y') }} · المركز: {{ $plan->center?->name ?? '—' }} · المشروع: {{ $plan->project?->name ?? '—' }}
+            الشهر: {{ $plan->month_date->locale('ar')->translatedFormat('F Y') }} · المراكز: {{ $plan->centers->isNotEmpty() ? $plan->centers->pluck('name')->join('، ') : ($plan->center?->name ?? '—') }} · المشروع: {{ $plan->project?->name ?? '—' }}
             <br>أنشأها: {{ $plan->creator?->name ?? '—' }} · الحالة: {{ \App\Models\Admin\MediaPlan::STATUSES[$plan->status] ?? $plan->status }} · ملاحظات: {{ $plan->note ?? '—' }}
         </div>
     </header>
     <table>
-        <thead><tr><th>#</th><th>التاريخ</th><th>من</th><th>إلى</th><th>الفعالية</th><th>الموقع</th><th>نوع التغطية</th><th>المراسل</th><th>الحالة</th><th>ملاحظة التغطية / سبب عدمها</th></tr></thead>
+        <thead><tr><th>#</th><th>التاريخ</th><th>من</th><th>إلى</th><th>المركز</th><th>الفعالية</th><th>الموقع</th><th>نوع التغطية</th><th>المراسل</th><th>الحالة</th><th>ملاحظة التغطية / سبب عدمها</th></tr></thead>
         <tbody>
         @foreach ($plan->events as $event)
             <tr>
@@ -34,6 +34,7 @@
                 <td>{{ $event->event_date->format('Y-m-d') }}</td>
                 <td>{{ substr((string) $event->event_time, 0, 5) }}</td>
                 <td>{{ $event->event_end_time ? substr((string) $event->event_end_time, 0, 5) : '—' }}</td>
+                <td>{{ $event->center?->name ?? $plan->center?->name ?? '—' }}</td>
                 <td>{{ $event->event_name }}</td>
                 <td>{{ $event->location ?? '—' }}</td>
                 <td>{{ $event->coverage_type ?? '—' }}</td>

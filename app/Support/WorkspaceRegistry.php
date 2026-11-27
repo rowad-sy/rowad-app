@@ -17,28 +17,51 @@ namespace App\Support;
 class WorkspaceRegistry
 {
     private const MP = 'App\Models\Admin\MovementPlan';
+
     private const MEDIA = 'App\Models\Admin\MediaPlan';
+
     private const DOC = 'App\Models\Admin\ProjectDocs\AnnexDocument';
+
     private const DOC_TPL = 'App\Models\Admin\ProjectDocs\AnnexTemplate';
+
     private const UDOC = 'App\Models\Admin\ProjectDocs\UploadedDocument';
+
     private const MR = 'App\Models\Admin\MonthlyReports\MonthlyReport';
+
     private const MR_TPL = 'App\Models\Admin\MonthlyReports\MonthlyReportTemplate';
+
     private const CARD = 'App\Models\Admin\EventCard';
+
     private const TASK = 'App\Models\Admin\ProjectTask';
+
     private const PROJECT = 'App\Models\Admin\Project';
+
     private const PATH = 'App\Models\Admin\ProjectPath';
+
     private const PR = 'App\Models\Admin\Logistics\PurchaseRequest';
+
     private const WH = 'App\Models\Admin\Logistics\Warehouse';
+
     private const ASSET = 'App\Models\Admin\Logistics\Asset';
+
     private const EMP = 'App\Models\Admin\Hr\Employee';
+
     private const LEAVE = 'App\Models\Admin\Hr\LeaveRequest';
+
     private const ATT = 'App\Models\Admin\Hr\EmployeeAttendance';
+
     private const STU = 'App\Models\Admin\Student\Student';
+
     private const COURSE = 'App\Models\Admin\Student\Course';
+
     private const CERT = 'App\Models\Admin\Student\Certificate';
+
     private const ISSUE = 'App\Models\Admin\Tech\TechIssue';
+
     private const EQUIP = 'App\Models\Admin\Tech\TechEquipment';
+
     private const PHYSIO = 'App\Models\Admin\Physiotherapy\PhysioPatient';
+
     private const AD = 'App\Models\Admin\AdDesignRequest';
 
     public static function modules(): array
@@ -54,6 +77,7 @@ class WorkspaceRegistry
             self::mod('media', 'الخطة الإعلامية', 'bi-megaphone', 'خطة فعاليات شهرية وتغطياتها — دورة روادنا حتى النشر', [
                 self::act('الخطط الإعلامية', 'admin.media-plans.index', self::MEDIA, 'view', 'bi-table'),
                 self::act('خطة جديدة', 'admin.media-plans.create', self::MEDIA, 'create', 'bi-plus-lg'),
+                self::act('إنشاء من التقويم (تجريبي)', 'admin.media-plans.planner', 'page:admin.media-plans.planner', 'view', 'bi-calendar2-plus'),
                 self::act('طلبات التصميم الإعلاني', 'admin.ad-design-requests.index', self::AD, 'view', 'bi-brush'),
                 self::act('طلب تصميم جديد', 'admin.ad-design-requests.create', self::AD, 'create', 'bi-plus-lg'),
                 self::act('معلومات ونصائح', 'admin.media-plans.help', self::MEDIA, 'view', 'bi-question-circle'),

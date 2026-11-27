@@ -342,6 +342,14 @@
                     <i class="bi bi-megaphone"></i> <span>الخطة الإعلامية</span>
                 </a>
                 @endcanPermission
+                @canPermission('page:admin.media-plans.planner', 'view')
+                <a href="{{ route('admin.media-plans.planner') }}" class="nav-link {{ request()->routeIs('admin.media-plans.planner') ? 'active' : '' }}">
+                    <i class="bi bi-calendar2-plus"></i> <span>إنشاء خطة من التقويم</span>
+                </a>
+                @endcanPermission
+                <a href="{{ route('admin.media-plans.calendar') }}" class="nav-link {{ request()->routeIs('admin.media-plans.calendar') ? 'active' : '' }}">
+                    <i class="bi bi-calendar-month"></i> <span>تقويم الفعاليات الإعلامية</span>
+                </a>
                 @canPermission('App\Models\Admin\AdDesignRequest', 'view')
                 <a href="{{ route('admin.ad-design-requests.index') }}" class="nav-link {{ request()->routeIs('admin.ad-design-requests.*') ? 'active' : '' }}">
                     <i class="bi bi-brush"></i> <span>طلبات التصميم الإعلاني</span>

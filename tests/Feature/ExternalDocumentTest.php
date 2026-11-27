@@ -1,5 +1,6 @@
 <?php
 
+use App\Models\Admin\Group;
 use App\Models\Admin\Permission;
 use App\Models\Admin\Project;
 use App\Models\Admin\ProjectDocs\AnnexDocument;
@@ -11,6 +12,11 @@ use Illuminate\Support\Facades\Storage;
 function extUser(array $flags = []): User
 {
     $user = User::factory()->create(['type' => 'employee', 'must_change_password' => false]);
+    $projectManagerRole = Group::firstOrCreate(
+        ['role_key' => Group::ROLE_PROJECT_MANAGER],
+        ['name' => 'مدير المشروع', 'kind' => Group::KIND_ROLE],
+    );
+    $projectManagerRole->users()->syncWithoutDetaching([$user->id]);
 
     $defaults = ['view' => true, 'create' => true, 'edit' => true, 'delete' => false];
 
@@ -22,7 +28,7 @@ function extUser(array $flags = []): User
             'can_create' => false,
             'can_edit' => false,
             'can_delete' => false,
-        ], collect($flags + $defaults)->mapWithKeys(fn ($v, $k) => ['can_' . $k => $v])->all()));
+        ], collect($flags + $defaults)->mapWithKeys(fn ($v, $k) => ['can_'.$k => $v])->all()));
     }
 
     return $user;
@@ -37,6 +43,19 @@ it('creates an external PDF document that enters the full approval lifecycle', f
     Storage::fake('public');
     $user = extUser();
     $project = Project::create(['name' => 'مشروع الرصد البيئي']);
+
+    $projectsManagerRole = Group::create([
+        'name' => 'مدير المشاريع للوثائق الخارجية',
+        'kind' => Group::KIND_ROLE,
+        'role_key' => Group::ROLE_PROJECTS_MANAGER,
+    ]);
+    Permission::create([
+        'group_id' => $projectsManagerRole->id,
+        'model_names' => [AnnexDocument::class],
+        'can_view' => true,
+        'can_edit' => true,
+    ]);
+    $projectsManagerRole->users()->attach($user->id);
 
     $this->actingAs($user)->post(route('admin.project-docs.documents.store'), [
         'mode' => 'external',
@@ -60,12 +79,11 @@ it('creates an external PDF document that enters the full approval lifecycle', f
         ->and($linked->project_id)->toBe($project->id)
         ->and(Storage::disk('public')->exists($linked->file_path))->toBeTrue();
 
-    // بلا أقسام — التقديم للمراجعة ينجح فوراً (مع تحديد المُحال إليه)
-    $this->actingAs($user)->post(route('admin.project-docs.documents.submit', $document), [
-        'reviewer_id' => $user->id,
-    ])->assertRedirect();
+    // بلا أقسام — التقديم للمراجعة ينجح فوراً بإحالة مباشرة إلى دور مدير المشاريع.
+    $this->actingAs($user)->post(route('admin.project-docs.documents.submit', $document))->assertRedirect();
     expect($document->refresh()->status)->toBe('under_review')
-        ->and($document->assigned_to)->toBe($user->id);
+        ->and($document->assigned_to)->toBeNull()
+        ->and($document->review_role_key)->toBe(Group::ROLE_PROJECTS_MANAGER);
 
     // الاعتماد يعمل كأي وثيقة
     $this->actingAs($user)->post(route('admin.project-docs.documents.signoff', $document), [
@@ -78,10 +96,12 @@ it('creates an external PDF document that enters the full approval lifecycle', f
 it('streams the original file instead of A4 print for external documents', function () {
     Storage::fake('public');
     $user = extUser();
+    $project = Project::create(['name' => 'مشروع المذكرة الممسوحة']);
 
     $this->actingAs($user)->post(route('admin.project-docs.documents.store'), [
         'mode' => 'external',
         'title' => 'مذكرة ممسوحة',
+        'project_id' => $project->id,
         'category' => 'correspondence',
         'file' => extPdf(),
     ]);
@@ -95,10 +115,12 @@ it('streams the original file instead of A4 print for external documents', funct
 it('blocks filling and duplication for external documents', function () {
     Storage::fake('public');
     $user = extUser();
+    $project = Project::create(['name' => 'مشروع عقد المورد']);
 
     $this->actingAs($user)->post(route('admin.project-docs.documents.store'), [
         'mode' => 'external',
         'title' => 'عقد مورّد',
+        'project_id' => $project->id,
         'category' => 'legal',
         'file' => extPdf(),
     ]);
@@ -117,16 +139,19 @@ it('blocks filling and duplication for external documents', function () {
 it('validates the uploaded file in external mode', function () {
     Storage::fake('public');
     $user = extUser();
+    $project = Project::create(['name' => 'مشروع التحقق']);
 
     $this->actingAs($user)->post(route('admin.project-docs.documents.store'), [
         'mode' => 'external',
         'title' => 'بلا ملف',
+        'project_id' => $project->id,
         'category' => 'other',
     ])->assertSessionHasErrors('file');
 
     $this->actingAs($user)->post(route('admin.project-docs.documents.store'), [
         'mode' => 'external',
         'title' => 'ملف غير PDF',
+        'project_id' => $project->id,
         'category' => 'other',
         'file' => UploadedFile::fake()->create('x.docx', 10),
     ])->assertSessionHasErrors('file');
@@ -214,17 +239,19 @@ it('keeps the sentinel template out of the active templates dropdown', function 
 });
 
 /* -------------------------------------------------------------------- */
-/*  الصفحة الموحّدة: وثائق النظام + أرشيف PDF في قائمة واحدة             */
+/*  الصفحة الموحّدة: وثائق النظام + أرشيف PDF في قائمة واحدة */
 /* -------------------------------------------------------------------- */
 
 it('lists system documents and standalone archive files together in the unified page', function () {
     Storage::fake('public');
     $user = extUser();
+    $project = Project::create(['name' => 'مشروع الوثائق الموحدة']);
 
     // وثيقة خارجية (ملف مرتبط بها)
     $this->actingAs($user)->post(route('admin.project-docs.documents.store'), [
         'mode' => 'external',
         'title' => 'وثيقة موحّدة-أ',
+        'project_id' => $project->id,
         'category' => 'technical',
         'file' => extPdf(),
     ]);

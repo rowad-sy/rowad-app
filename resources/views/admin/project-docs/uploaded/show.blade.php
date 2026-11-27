@@ -20,6 +20,13 @@
             </form>
             @endcanPermission
         @endif
+        @canPermission('App\Models\Admin\ProjectDocs\UploadedDocument', 'delete')
+        <form method="POST" action="{{ route('admin.documents-archive.destroy', $document) }}" class="d-inline"
+              onsubmit="return confirm('هل أنت متأكد من حذف هذا الملف من الأرشيف نهائياً؟')">
+            @csrf @method('DELETE')
+            <button class="btn btn-outline-danger"><i class="bi bi-trash me-1"></i> حذف الملف</button>
+        </form>
+        @endcanPermission
         <a href="{{ route('admin.documents-archive.index', ['category' => $document->category]) }}" class="btn btn-outline-secondary">
             <i class="bi bi-arrow-right me-1"></i> عودة
         </a>

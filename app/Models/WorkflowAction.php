@@ -30,6 +30,7 @@ class WorkflowAction extends Model
         'approved' => 'الموافقة/الاعتماد',
         'officer_accepted' => 'استلام مسؤول الحركة',
         'reopened' => 'إعادة فتح وإحالة',
+        'reopen' => 'إعادة فتح للتعديل',
     ];
 
     protected $table = 'workflow_actions';

@@ -15,7 +15,7 @@ class MediaPlanEvent extends Model
     protected $table = 'media_plan_events';
 
     protected $fillable = [
-        'media_plan_id', 'event_date', 'office', 'event_name', 'day',
+        'media_plan_id', 'center_id', 'event_date', 'office', 'event_name', 'day',
         'event_time', 'event_end_time', 'location', 'responsible_user_id', 'summary',
         'coverage_type', 'notes',
         'execution_status', 'execution_note', 'execution_by', 'execution_at',
@@ -67,6 +67,16 @@ class MediaPlanEvent extends Model
     public function plan(): BelongsTo
     {
         return $this->belongsTo(MediaPlan::class, 'media_plan_id');
+    }
+
+    public function center(): BelongsTo
+    {
+        return $this->belongsTo(Center::class);
+    }
+
+    public function effectiveCenterId(): ?int
+    {
+        return $this->center_id ? (int) $this->center_id : ($this->plan?->center_id ? (int) $this->plan->center_id : null);
     }
 
     public function responsible(): BelongsTo

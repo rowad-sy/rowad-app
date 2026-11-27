@@ -30,14 +30,6 @@
         <div class="p-3">
             <div class="row g-3">
                 <div class="col-md-6">
-                    <label for="documentTitle" class="form-label small mb-1">اسم الوثيقة</label>
-                    <input id="documentTitle" type="text" name="title" maxlength="255"
-                           class="form-control form-control-sm @error('title') is-invalid @enderror"
-                           value="{{ old('title', $document->title) }}"
-                           placeholder="{{ $document->template->title_ar }}">
-                    @error('title') <div class="invalid-feedback">{{ $message }}</div> @enderror
-                </div>
-                <div class="col-md-6">
                     <label class="form-label small mb-1">فترة الوثيقة</label>
                     <div class="row g-2">
                         <div class="col-6">

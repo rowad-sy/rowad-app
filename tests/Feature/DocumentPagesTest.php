@@ -7,6 +7,10 @@ use App\Models\Admin\Project;
 use App\Models\Admin\ProjectDocs\AnnexDocument;
 use App\Models\Admin\ProjectDocs\AnnexTemplate;
 use App\Models\User;
+use Database\Seeders\AnnexTemplatesSeeder;
+use Database\Seeders\MonthlyReportTemplatesSeeder;
+use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Storage;
 
 function pagesSuperAdmin(): User
 {
@@ -69,7 +73,7 @@ it('renders multi-page monthly report print with logo identity', function () {
         $report->blocks()->create([
             'block_key' => $section['key'],
             'page_number' => min(max(1, (int) ($section['page'] ?? 1)), 3),
-            'json_value' => 'محتوى ' . $section['key'],
+            'json_value' => 'محتوى '.$section['key'],
         ]);
     }
 
@@ -209,7 +213,7 @@ it('attaches an A4 cover printed as the first page of an annex document, and rem
     $document = AnnexDocument::firstWhere('title', 'وثيقة بغلاف');
 
     $this->actingAs($user)->put(route('admin.project-docs.documents.update', $document), [
-        'cover_image' => \Illuminate\Http\UploadedFile::fake()->image('cover.jpg', 1240, 1754),
+        'cover_image' => UploadedFile::fake()->image('cover.jpg', 1240, 1754),
     ])->assertStatus(302);
 
     $document->refresh();
@@ -248,7 +252,7 @@ it('attaches an A4 cover printed as the first page of a monthly report', functio
     $report = MonthlyReport::firstWhere('title', 'تقرير بغلاف');
 
     $this->actingAs($user)->put(route('admin.monthly-reports.update', $report), [
-        'cover_image' => \Illuminate\Http\UploadedFile::fake()->image('cover.png', 1240, 1754),
+        'cover_image' => UploadedFile::fake()->image('cover.png', 1240, 1754),
     ])->assertStatus(302);
 
     $report->refresh();
@@ -330,7 +334,7 @@ it('lets a draft monthly report update its title and section spacing', function 
         ->assertSee('data-section-spacing="spacious"', false);
 });
 
-it('lets a draft project document update its title', function () {
+it('inherits the template title and omits manual title input in document edit', function () {
     $user = pagesSuperAdmin();
     $template = AnnexTemplate::create([
         'key' => 'smr-document-title',
@@ -345,7 +349,7 @@ it('lets a draft project document update its title', function () {
     $document = AnnexDocument::create([
         'template_id' => $template->id,
         'template_version' => 1,
-        'title' => 'الاسم السابق',
+        'title' => $template->title_ar,
         'status' => 'draft',
         'page_count' => 1,
         'created_by' => $user->id,
@@ -354,17 +358,10 @@ it('lets a draft project document update its title', function () {
 
     $this->actingAs($user)->get(route('admin.project-docs.documents.edit', $document))
         ->assertOk()
-        ->assertSee('name="title"', false)
-        ->assertSee('value="الاسم السابق"', false);
+        ->assertDontSee('name="title"', false)
+        ->assertSee('قالب وثيقة تجريبي');
 
-    $this->actingAs($user)->put(route('admin.project-docs.documents.update', $document), [
-        'title' => 'الاسم الجديد',
-    ])->assertRedirect();
-
-    expect($document->refresh()->title)->toBe('الاسم الجديد');
-    $this->actingAs($user)->get(route('admin.project-docs.documents.show', $document))
-        ->assertOk()
-        ->assertSee('الاسم الجديد');
+    expect($document->refresh()->title)->toBe('قالب وثيقة تجريبي');
 });
 
 it('allows selecting and paginating project documents by page size', function () {
@@ -648,26 +645,26 @@ it('duplicates a monthly report with its content as a fresh editable draft', fun
 });
 
 it('shows default page count for production templates after seeding', function () {
-    $this->seed(\Database\Seeders\AnnexTemplatesSeeder::class);
-    $this->seed(\Database\Seeders\MonthlyReportTemplatesSeeder::class);
+    $this->seed(AnnexTemplatesSeeder::class);
+    $this->seed(MonthlyReportTemplatesSeeder::class);
 
     expect(AnnexTemplate::firstWhere('key', 'project-idea')->default_page_count)->toBe(2)
         ->and(AnnexTemplate::firstWhere('key', 'project-preliminary-study')->default_page_count)->toBe(6)
         ->and(AnnexTemplate::firstWhere('key', 'beneficiary-criteria')->default_page_count)->toBe(5)
         ->and(AnnexTemplate::firstWhere('key', 'project-card')->default_page_count)->toBe(1)
         ->and(AnnexTemplate::firstWhere('key', 'project-final-report')->default_page_count)->toBe(19)
-        ->and(MonthlyReportTemplate::firstWhere('key', 'monthly-project-report')->default_page_count)->toBe(15);
+        ->and(MonthlyReportTemplate::firstWhere('key', 'monthly-project-report')->default_page_count)->toBe(9);
 
     $final = AnnexTemplate::firstWhere('key', 'project-final-report');
     expect($final->sections()->firstWhere('key', 'closing')['page'])->toBe(19)
         ->and($final->sections()->firstWhere('key', 'project_card')['page'])->toBe(1);
 
     $monthly = MonthlyReportTemplate::firstWhere('key', 'monthly-project-report');
-    expect($monthly->sections()->firstWhere('key', 'approvals')['page'])->toBe(15);
+    expect($monthly->sections()->firstWhere('key', 'annexes')['page'])->toBe(9);
 });
 
 /* -------------------------------------------------------------------- */
-/*  حذف الوثيقة عبر نظام الصلاحيات                                       */
+/*  حذف الوثيقة عبر نظام الصلاحيات */
 /* -------------------------------------------------------------------- */
 
 function deletePermTemplate(): AnnexTemplate
@@ -734,7 +731,7 @@ it('blocks deletion for users without the delete permission', function () {
     expect(AnnexDocument::find($document->id))->not->toBeNull();
 });
 
-it('refuses to delete a document outside draft status even with permission', function () {
+it('allows a user with delete permission to remove a rejected document, but blocks deletion of approved documents unless super-admin', function () {
     $creator = pagesSuperAdmin();
     $deleter = User::factory()->create(['type' => 'employee', 'must_change_password' => false]);
     Permission::create([
@@ -744,14 +741,27 @@ it('refuses to delete a document outside draft status even with permission', fun
         'can_delete' => true,
     ]);
 
-    $document = deletePermDoc($creator, status: 'approved');
+    $rejectedDoc = deletePermDoc($creator, status: 'rejected');
+    $approvedDoc = deletePermDoc($creator, status: 'approved');
 
+    // Deleter can delete rejected
     $this->actingAs($deleter)
-        ->from(route('admin.project-docs.documents.show', $document))
-        ->delete(route('admin.project-docs.documents.destroy', $document))
-        ->assertRedirect(route('admin.project-docs.documents.show', $document));
+        ->delete(route('admin.project-docs.documents.destroy', $rejectedDoc))
+        ->assertRedirect(route('admin.project-docs.documents.index'));
+    expect(AnnexDocument::find($rejectedDoc->id))->toBeNull();
 
-    expect(AnnexDocument::find($document->id))->not->toBeNull();
+    // Deleter cannot delete approved
+    $this->actingAs($deleter)
+        ->from(route('admin.project-docs.documents.show', $approvedDoc))
+        ->delete(route('admin.project-docs.documents.destroy', $approvedDoc))
+        ->assertRedirect(route('admin.project-docs.documents.show', $approvedDoc));
+    expect(AnnexDocument::find($approvedDoc->id))->not->toBeNull();
+
+    // Super-admin can delete approved
+    $this->actingAs($creator)
+        ->delete(route('admin.project-docs.documents.destroy', $approvedDoc))
+        ->assertRedirect(route('admin.project-docs.documents.index'));
+    expect(AnnexDocument::find($approvedDoc->id))->toBeNull();
 });
 
 it('enforces the permission scope on deletion', function () {
@@ -781,4 +791,113 @@ it('enforces the permission scope on deletion', function () {
         ->delete(route('admin.project-docs.documents.destroy', $allowed))
         ->assertRedirect(route('admin.project-docs.documents.index'));
     expect(AnnexDocument::find($allowed->id))->toBeNull();
+});
+
+it('allows a user with delete permission to remove a monthly report in draft or rejected, but requires super-admin for approved', function () {
+    $creator = pagesSuperAdmin();
+    $deleter = User::factory()->create(['type' => 'employee', 'must_change_password' => false]);
+    Permission::create([
+        'user_id' => $deleter->id,
+        'model_names' => [MonthlyReport::class],
+        'can_view' => true,
+        'can_delete' => true,
+    ]);
+
+    $template = MonthlyReportTemplate::create([
+        'key' => 'test-monthly-delete',
+        'title_ar' => 'قالب اختبار الحذف',
+        'version' => 1,
+        'json_definition' => ['sections' => []],
+    ]);
+
+    $rejectedReport = MonthlyReport::create([
+        'template_id' => $template->id,
+        'template_version' => 1,
+        'title' => 'تقرير مرفوض للاختبار',
+        'status' => 'rejected',
+        'created_by' => $creator->id,
+    ]);
+
+    $approvedReport = MonthlyReport::create([
+        'template_id' => $template->id,
+        'template_version' => 1,
+        'title' => 'تقرير معتمد للاختبار',
+        'status' => 'approved',
+        'created_by' => $creator->id,
+    ]);
+
+    // Can delete rejected
+    $this->actingAs($deleter)
+        ->delete(route('admin.monthly-reports.destroy', $rejectedReport))
+        ->assertRedirect(route('admin.monthly-reports.index'));
+    expect(MonthlyReport::find($rejectedReport->id))->toBeNull();
+
+    // Cannot delete approved
+    $this->actingAs($deleter)
+        ->from(route('admin.monthly-reports.show', $approvedReport))
+        ->delete(route('admin.monthly-reports.destroy', $approvedReport))
+        ->assertRedirect(route('admin.monthly-reports.show', $approvedReport));
+    expect(MonthlyReport::find($approvedReport->id))->not->toBeNull();
+
+    // Super-admin can delete approved
+    $this->actingAs($creator)
+        ->delete(route('admin.monthly-reports.destroy', $approvedReport))
+        ->assertRedirect(route('admin.monthly-reports.index'));
+    expect(MonthlyReport::find($approvedReport->id))->toBeNull();
+});
+
+it('uploads, replaces and removes annex files in monthly reports', function () {
+    Storage::fake('public');
+    $user = pagesSuperAdmin();
+    $template = MonthlyReportTemplate::create([
+        'key' => 'annex-upload-test',
+        'title_ar' => 'قالب ملاحق تجريبي',
+        'version' => 1,
+        'default_page_count' => 1,
+        'json_definition' => [
+            'sections' => [
+                [
+                    'key' => 'annexes',
+                    'title' => 'الملاحق المطلوبة',
+                    'type' => 'annex_uploads',
+                    'items' => ['قائمة المستفيدين', 'محاضر اجتماعات'],
+                    'page' => 1,
+                ],
+            ],
+        ],
+    ]);
+
+    $report = MonthlyReport::create([
+        'template_id' => $template->id,
+        'template_version' => 1,
+        'title' => 'تقرير ملاحق',
+        'status' => 'draft',
+        'page_count' => 1,
+        'created_by' => $user->id,
+    ]);
+    $report->blocks()->create(['block_key' => 'annexes', 'page_number' => 1]);
+
+    $file = UploadedFile::fake()->create('beneficiaries.pdf', 100, 'application/pdf');
+
+    $this->actingAs($user)->put(route('admin.monthly-reports.update', $report), [
+        'annex_upload_annexes_0' => $file,
+    ])->assertRedirect();
+
+    $block = $report->blocks()->firstWhere('block_key', 'annexes')->refresh();
+    expect($block->json_value)->toBeArray()
+        ->and($block->json_value[0]['file_name'])->toBe('beneficiaries.pdf');
+
+    Storage::disk('public')->assertExists($block->json_value[0]['file_path']);
+
+    // Remove file
+    $this->actingAs($user)->put(route('admin.monthly-reports.update', $report), [
+        'blocks' => [
+            'annexes' => [
+                'remove' => [0 => '1'],
+            ],
+        ],
+    ])->assertRedirect();
+
+    $block->refresh();
+    expect($block->json_value[0] ?? null)->toBeNull();
 });

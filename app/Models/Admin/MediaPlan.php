@@ -2,12 +2,13 @@
 
 namespace App\Models\Admin;
 
+use App\Helpers\PermissionHelper;
 use App\Models\Concerns\ManagesReferrals;
 use App\Models\Concerns\RecordsWorkflow;
-use App\Helpers\PermissionHelper;
 use App\Models\User;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class MediaPlan extends Model
@@ -39,6 +40,7 @@ class MediaPlan extends Model
      * لمراسل) → التغطية والمونتاج والنشر على مستوى الفعاليات → منجزة.
      */
     public const STATUSES = [
+        'simple_draft' => 'مسودة',
         'simple_review' => 'بانتظار موافقة مدير المشاريع',
         'simple_rowaduna' => 'بانتظار مسؤول روادنا لإسناد المراسلين',
         'simple_in_progress' => 'بانتظار إغلاق مسؤول روادنا',
@@ -105,6 +107,27 @@ class MediaPlan extends Model
         return $this->belongsTo(Center::class);
     }
 
+    public function centers(): BelongsToMany
+    {
+        return $this->belongsToMany(Center::class, 'media_plan_centers', 'media_plan_id', 'center_id')
+            ->withTimestamps()
+            ->orderBy('centers.name');
+    }
+
+    /** Center IDs for both new bundles and historical single-center plans. */
+    public function centerIds(): array
+    {
+        $ids = $this->relationLoaded('centers')
+            ? $this->centers->pluck('id')->map(fn ($id) => (int) $id)->all()
+            : $this->centers()->pluck('centers.id')->map(fn ($id) => (int) $id)->all();
+
+        if ($ids === [] && $this->center_id) {
+            $ids[] = (int) $this->center_id;
+        }
+
+        return array_values(array_unique($ids));
+    }
+
     public function project(): BelongsTo
     {
         return $this->belongsTo(Project::class);
@@ -155,7 +178,7 @@ class MediaPlan extends Model
         $seen = [];
 
         foreach ($this->events as $event) {
-            $key = $event->event_date->format('Y-m-d') . '|' . $event->event_time;
+            $key = $event->event_date->format('Y-m-d').'|'.$event->event_time;
             $seen[$key][] = $event->event_name;
         }
 

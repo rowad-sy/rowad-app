@@ -59,20 +59,19 @@
             <i class="bi bi-pencil"></i> تعبئة/تعديل
         </a>
         @endif
-        @if ($document->status === 'draft')
-        <form method="POST" action="{{ route('admin.project-docs.documents.submit', $document) }}"
-              onsubmit="return confirm('إرسال الوثيقة للمراجعة؟ ستُقفل كل الأقسام.')">
+        @if ($document->status === 'approved' && !$document->isExternal() && \App\Support\ProjectsManagerAccess::canManageRecord(auth()->user(), \App\Models\Admin\ProjectDocs\AnnexDocument::class, $document))
+        <form method="POST" action="{{ route('admin.project-docs.documents.reopen-approved', $document) }}"
+              onsubmit="return confirm('إعادة فتح الوثيقة المعتمدة للتعديل؟ ستُلغى حالة الاعتماد الحالية مع الاحتفاظ بسجل الاعتماد السابق.')">
             @csrf
-            <div class="d-flex gap-2 align-items-center flex-wrap">
-                <select name="reviewer_id" class="form-select form-select-sm" style="min-width: 190px;" required
-                        aria-label="المُحال إليه للمراجعة">
-                    <option value="">المُحال إليه للمراجعة...</option>
-                    @foreach ($reviewers as $u)
-                        <option value="{{ $u->id }}" {{ old('reviewer_id') == $u->id ? 'selected' : '' }}>{{ $u->name }}</option>
-                    @endforeach
-                </select>
-                <button class="btn btn-success text-nowrap"><i class="bi bi-send"></i> إرسال للمراجعة</button>
-            </div>
+            <button class="btn btn-outline-warning"><i class="bi bi-unlock"></i> فتح التعديل — إدارة المشاريع</button>
+        </form>
+        @endif
+        @if ($document->status === 'draft' && \App\Support\ProjectManagerProjectAccess::canCreateForProject(auth()->user(), \App\Models\Admin\ProjectDocs\AnnexDocument::class, $document->project_id ? (int) $document->project_id : null))
+        <form method="POST" action="{{ route('admin.project-docs.documents.submit', $document) }}"
+              onsubmit="return confirm('إرسال الوثيقة مباشرة إلى دور مدير المشاريع؟ ستُقفل كل الأقسام.')">
+            @csrf
+            @error('role_assignment') <div class="text-danger small mb-1">{{ $message }}</div> @enderror
+            <button class="btn btn-success text-nowrap"><i class="bi bi-send"></i> إحالة إلى مدير المشاريع</button>
         </form>
         @endif
         @if ($document->status === 'rejected' && $isCreator)
@@ -83,11 +82,11 @@
         @endif
         @endcanPermission
         @canPermission('App\Models\Admin\ProjectDocs\AnnexDocument', 'delete')
-        @if ($document->status === 'draft')
+        @if (auth()->user()->type === 'super-admin' || in_array($document->status, ['draft', 'rejected'], true))
         <form method="POST" action="{{ route('admin.project-docs.documents.destroy', $document) }}"
-              onsubmit="return confirm('حذف الوثيقة نهائياً؟')">
+              onsubmit="return confirm('هل أنت متأكد من حذف هذه الوثيقة نهائياً؟')">
             @csrf @method('DELETE')
-            <button class="btn btn-outline-danger" aria-label="حذف" title="حذف"><i class="bi bi-trash" aria-hidden="true"></i></button>
+            <button class="btn btn-outline-danger" aria-label="حذف" title="حذف الوثيقة"><i class="bi bi-trash" aria-hidden="true"></i> حذف الوثيقة</button>
         </form>
         @endif
         @endcanPermission
@@ -103,7 +102,7 @@
                     <div class="col-md-4 mb-1"><span class="text-muted">المشروع:</span> <strong>{{ $document->project?->name ?? '—' }}</strong></div>
                     <div class="col-md-4 mb-1"><span class="text-muted">الفترة:</span> <strong>{{ $document->period ?? '—' }}</strong></div>
                     <div class="col-md-4 mb-1"><span class="text-muted">المنشئ:</span> <strong>{{ $document->creator?->name }}</strong></div>
-                    <div class="col-md-4 mb-1"><span class="text-muted">المُحال إليه للمراجعة:</span> <strong>{{ $document->assignee?->name ?? '—' }}</strong></div>
+                    <div class="col-md-4 mb-1"><span class="text-muted">المُحال إليه للمراجعة:</span> <strong>{{ $document->review_role_key === \App\Models\Admin\Group::ROLE_PROJECTS_MANAGER ? 'مدير المشاريع (حسب الدور)' : ($document->assignee?->name ?? '—') }}</strong></div>
                     <div class="col-md-4 mb-1"><span class="text-muted">الاعتماد:</span>
                         <strong>{{ $document->signed_at ? \Illuminate\Support\Carbon::parse($document->signed_at)->format('d/m/Y H:i') : '—' }}</strong>
                     </div>
@@ -195,28 +194,36 @@
         @canPermission('App\Models\Admin\ProjectDocs\AnnexDocument', 'edit')
         @php
             $isReviewer = $document->assigned_to !== null && (int) $document->assigned_to === (int) auth()->id();
-            $showComment = $document->status !== 'under_review' || $isReviewer;
-            $canReassign = $isReviewer || auth()->user()->type === 'super-admin';
+            $isProjectsManagerReviewer = $document->review_role_key === \App\Models\Admin\Group::ROLE_PROJECTS_MANAGER
+                && \App\Support\ProjectsManagerAccess::canManageRecord(auth()->user(), \App\Models\Admin\ProjectDocs\AnnexDocument::class, $document);
+            $canReview = $isReviewer || $isProjectsManagerReviewer;
+            $showComment = $document->status !== 'under_review' || $canReview;
+            $canReassign = $document->review_role_key !== \App\Models\Admin\Group::ROLE_PROJECTS_MANAGER
+                && ($isReviewer || auth()->user()->type === 'super-admin');
         @endphp
         @if ($document->status === 'under_review')
-            @if ($isReviewer)
+            @if ($canReview)
             <div class="card mb-3">
                 <div class="card-header bg-light fw-bold">الاعتماد / الرفض</div>
                 <div class="card-body">
                     <form method="POST" action="{{ route('admin.project-docs.documents.signoff', $document) }}">
                         @csrf
-                        <div class="mb-2">
-                            <div class="form-check">
-                                <input class="form-check-input" type="radio" name="action" value="approve" id="aApproved">
-                                <label class="form-check-label" for="aApproved">اعتماد نهائي</label>
-                            </div>
-                            <div class="form-check">
-                                <input class="form-check-input" type="radio" name="action" value="reject" id="aRejected">
-                                <label class="form-check-label" for="aRejected">رفض</label>
-                            </div>
+                        <div class="alert alert-light border small py-2 mb-3">
+                            اختر القرار المناسب. سيُسجَّل اسمك وملاحظتك في سجل الاعتمادات.
                         </div>
-                        <textarea name="note" rows="3" class="form-control mb-2" placeholder="ملاحظة / تعليل..."></textarea>
-                        <button class="btn btn-success w-100">توقيع</button>
+                        <label for="documentDecisionNote" class="form-label small fw-semibold">ملاحظة القرار <span class="text-muted">(اختيارية)</span></label>
+                        <textarea id="documentDecisionNote" name="note" rows="3" class="form-control mb-3" placeholder="اكتب ملاحظة الاعتماد أو سبب الرفض..."></textarea>
+                        @error('action') <div class="text-danger small mb-2">{{ $message }}</div> @enderror
+                        <div class="d-grid gap-2">
+                            <button type="submit" name="action" value="approve" class="btn btn-success btn-lg"
+                                    onclick="return confirm('اعتماد الوثيقة نهائياً؟')">
+                                <i class="bi bi-check-circle-fill me-1"></i> اعتماد الوثيقة نهائياً
+                            </button>
+                            <button type="submit" name="action" value="reject" class="btn btn-danger"
+                                    onclick="return confirm('رفض الوثيقة وإعادتها لمدير المشروع؟')">
+                                <i class="bi bi-x-circle me-1"></i> رفض الوثيقة
+                            </button>
+                        </div>
                     </form>
                 </div>
             </div>
@@ -224,7 +231,11 @@
             <div class="card mb-3">
                 <div class="card-header bg-light fw-bold">حالة المراجعة</div>
                 <div class="card-body">
-                    @if ($document->assigned_to)
+                    @if ($document->review_role_key === \App\Models\Admin\Group::ROLE_PROJECTS_MANAGER)
+                        <div class="alert alert-info py-2 mb-0 small">
+                            <i class="bi bi-people"></i> بانتظار مراجعة دور <strong>مدير المشاريع</strong> — يمكن لأحد أعضائه المخولين ضمن نطاق المشروع اتخاذ القرار.
+                        </div>
+                    @elseif ($document->assigned_to)
                         <div class="alert alert-info py-2 mb-0 small">
                             <i class="bi bi-person-check"></i> بانتظار مراجعة <strong>{{ $document->assignee?->name }}</strong> — الاعتماد والتعليق منصوصان له وحده.
                         </div>

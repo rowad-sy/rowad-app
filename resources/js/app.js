@@ -8,6 +8,9 @@ import QRCode from 'qrcode';
 window.QRCode = QRCode;
 import './forms';
 import './user-picker';
+if (document.querySelector('#media-plan-calendar, #media-plan-planner-calendar')) {
+    import('./media-plan-calendar');
+}
 
 (function () {
     const KEY = 'rowad-…heme';

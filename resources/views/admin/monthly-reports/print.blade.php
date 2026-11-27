@@ -98,7 +98,7 @@
                     <div class="m-item"><b>الفترة:</b> {{ $report->period ?? '—' }}</div>
                     <div class="m-item"><b>تاريخ الإعداد:</b> {{ $report->created_at?->format('d/m/Y') }}</div>
                     <div class="m-item"><b>أعدّه:</b> {{ $report->creator?->name }}</div>
-                    <div class="m-item"><b>المسؤول عن التعبئة:</b> {{ $report->assignee?->name ?? '—' }}</div>
+                    <div class="m-item"><b>المُحال إليه للمراجعة:</b> {{ $report->review_role_key === \App\Models\Admin\Group::ROLE_PROJECTS_MANAGER ? 'مدير المشاريع (حسب الدور)' : ($report->assignee?->name ?? '—') }}</div>
                     <div class="m-item">
                         <b>الحالة:</b>
                         @if ($report->isApproved())
@@ -146,13 +146,6 @@
                         @endforeach
                     </div>
                 @endif
-
-                <div class="signature-row">
-                    <div class="sig-box"><div class="sig-line">إعداد: مدير المشروع</div></div>
-                    <div class="sig-box"><div class="sig-line">مراجعة: مسؤول المشروع</div></div>
-                    <div class="sig-box"><div class="sig-line">مراجعة MEAL</div></div>
-                    <div class="sig-box"><div class="sig-line">اعتماد: إدارة المشاريع</div></div>
-                </div>
             @endif
 
             <div class="page-number">صفحة {{ $p }} من {{ $totalPages }}</div>
