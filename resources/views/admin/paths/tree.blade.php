@@ -93,6 +93,10 @@
                                 </span>
                                 <span class="status-pill {{ $project->statusBadgeClass() }}">{{ $project->statusLabel() }}</span>
                             </a>
+                            <a href="{{ route('admin.projects.structure.show', $project) }}" class="btn btn-sm btn-light border mt-1"
+                               title="هيكلية {{ $project->name }}">
+                                <i class="bi bi-diagram-3 me-1" aria-hidden="true"></i>الهيكلية
+                            </a>
                         </li>
                     @empty
                         <li class="pc-empty">لا توجد مشاريع في هذا المسار.</li>
@@ -174,6 +178,10 @@
                                     @endif
                                 </span>
                                 <span class="status-pill {{ $project->statusBadgeClass() }}">{{ $project->statusLabel() }}</span>
+                            </a>
+                            <a href="{{ route('admin.projects.structure.show', $project) }}" class="btn btn-sm btn-light border mt-1"
+                               title="هيكلية {{ $project->name }}">
+                                <i class="bi bi-diagram-3 me-1" aria-hidden="true"></i>الهيكلية
                             </a>
                         </li>
                     @endforeach

@@ -41,6 +41,7 @@
             ['label' => 'خطط الحركة', 'icon' => 'bi-truck', 'count' => $counts['movement_plans'], 'route' => route('admin.movement-plans.index', ['project_id' => $pid])],
             ['label' => 'طلبات الشراء', 'icon' => 'bi-cart', 'count' => $counts['purchase_requests'], 'route' => route('admin.logistics.purchase-requests.index', ['project_id' => $pid])],
             ['label' => 'بطاقات الفعاليات', 'icon' => 'bi-calendar-event', 'count' => $counts['event_cards'], 'route' => route('admin.event-cards.index', ['project_id' => $pid])],
+            ['label' => 'الهيكلية التنظيمية', 'icon' => 'bi-diagram-3', 'count' => null, 'route' => route('admin.projects.structure.show', $project)],
             ['label' => 'إحصائيات المهام', 'icon' => 'bi-bar-chart', 'count' => null, 'route' => route('admin.projects.statistics')],
         ];
     @endphp

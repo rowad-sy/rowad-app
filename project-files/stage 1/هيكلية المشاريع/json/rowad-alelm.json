@@ -1,0 +1,41 @@
+{
+  "schema_version": "1.0",
+  "structure": {
+    "key": "rowad-alelm",
+    "name": "هيكلية مشروع رواد العلم",
+    "source_project_name": "مشروع رواد العلم",
+    "description": "الهيكلية الأولية المستخرجة من وثيقة هيكليات المشاريع V03.",
+    "notes": "نسخة تجريبية للمراجعة قبل اعتماد بقية هيكليات المشاريع."
+  },
+  "suggested_locations": [
+    "جرابلس",
+    "عفرين",
+    "الباب",
+    "سلقين",
+    "مارع",
+    "الأتارب"
+  ],
+  "nodes": [
+    {"key": "projects-manager", "parent_key": null, "type": "position", "title": "مدير المشاريع", "required_count": 1, "sort_order": 1},
+    {"key": "project-manager", "parent_key": "projects-manager", "type": "position", "title": "مدير المشروع", "required_count": 1, "sort_order": 1},
+    {"key": "project-officer", "parent_key": "project-manager", "type": "position", "title": "مسؤول المشروع", "required_count": 6, "sort_order": 1},
+    {"key": "math-supervisor", "parent_key": "project-manager", "type": "position", "title": "مشرف مناهج رياضيات", "required_count": 1, "sort_order": 2},
+    {"key": "math-teacher", "parent_key": "math-supervisor", "type": "position", "title": "مدرس رياضيات", "required_count": 6, "sort_order": 1},
+    {"key": "arabic-supervisor", "parent_key": "project-manager", "type": "position", "title": "مشرف لغة عربية", "required_count": 1, "sort_order": 3},
+    {"key": "arabic-teacher", "parent_key": "arabic-supervisor", "type": "position", "title": "مدرس لغة عربية", "required_count": 6, "sort_order": 1},
+    {"key": "english-supervisor", "parent_key": "project-manager", "type": "position", "title": "مشرف مناهج لغة إنكليزية", "required_count": 1, "sort_order": 4},
+    {"key": "english-teacher", "parent_key": "english-supervisor", "type": "position", "title": "مدرس لغة إنكليزية", "required_count": 8, "sort_order": 1},
+    {"key": "science-supervisor", "parent_key": "project-manager", "type": "position", "title": "مشرف مناهج فيزياء - كيمياء", "required_count": 1, "sort_order": 5},
+    {"key": "science-teacher", "parent_key": "science-supervisor", "type": "position", "title": "مدرس علوم عامة", "required_count": 6, "sort_order": 1},
+    {"key": "class-teacher", "parent_key": "project-manager", "type": "position", "title": "مدرس صف", "required_count": 24, "sort_order": 6},
+    {"key": "activities-supervisor", "parent_key": "project-manager", "type": "position", "title": "مشرف أنشطة", "required_count": 1, "sort_order": 7},
+    {"key": "education-supervisor", "parent_key": "project-manager", "type": "position", "title": "مشرف تربوي", "required_count": 1, "sort_order": 8},
+    {"key": "clubs", "parent_key": "project-manager", "type": "group", "title": "الأندية العلمية", "required_count": null, "sort_order": 9},
+    {"key": "ibn-alhaytham-trainer", "parent_key": "clubs", "type": "position", "title": "مدرب نادي ابن الهيثم", "required_count": 6, "sort_order": 1},
+    {"key": "alfarahidi-trainer", "parent_key": "clubs", "type": "position", "title": "مدرب نادي الفراهيدي", "required_count": 6, "sort_order": 2},
+    {"key": "alkhwarizmi-trainer", "parent_key": "clubs", "type": "position", "title": "مدرب نادي الخوارزمي", "required_count": 6, "sort_order": 3},
+    {"key": "receptionist", "parent_key": "project-manager", "type": "position", "title": "موظف استقبال", "required_count": 6, "sort_order": 10},
+    {"key": "service-worker", "parent_key": "project-manager", "type": "position", "title": "عامل خدمة", "required_count": 6, "sort_order": 11},
+    {"key": "administrative-note", "parent_key": "project-manager", "type": "note", "title": "التبعية الإدارية", "required_count": null, "sort_order": 12, "notes": "التبعية الإدارية وتحديد المهام يكون من قبل مدير المكتب ومسؤول قسم الموارد البشرية بالتنسيق مع مسؤول المشروع."}
+  ]
+}

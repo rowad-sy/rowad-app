@@ -49,6 +49,7 @@ use App\Http\Controllers\Admin\ProjectHubController;
 use App\Http\Controllers\Admin\ProjectManagerController;
 use App\Http\Controllers\Admin\ProjectOfficerController;
 use App\Http\Controllers\Admin\ProjectPathController;
+use App\Http\Controllers\Admin\ProjectStructureController;
 use App\Http\Controllers\Admin\ProjectsManagerController;
 use App\Http\Controllers\Admin\ProjectTaskController;
 use App\Http\Controllers\Admin\RoleController;
@@ -210,6 +211,17 @@ Route::middleware(['auth', 'verified', 'active', 'password_changed'])->group(fun
 
         // صفحة المشروع المخصصة (Hub)
         Route::get('projects/{project}/overview', [ProjectHubController::class, 'show'])->name('projects.overview');
+        Route::prefix('projects/{project}/structure')->name('projects.structure.')->group(function () {
+            Route::get('/', [ProjectStructureController::class, 'show'])->name('show');
+            Route::post('import', [ProjectStructureController::class, 'import'])->name('import');
+            Route::post('blank', [ProjectStructureController::class, 'createBlank'])->name('blank');
+            Route::post('versions/{version}/nodes', [ProjectStructureController::class, 'saveNode'])->name('nodes.save');
+            Route::delete('versions/{version}/nodes/{node}', [ProjectStructureController::class, 'destroyNode'])->name('nodes.destroy');
+            Route::put('versions/{version}/centers', [ProjectStructureController::class, 'updateCenters'])->name('centers.update');
+            Route::post('versions/{version}/publish', [ProjectStructureController::class, 'publish'])->name('publish');
+            Route::post('versions/{version}/clone', [ProjectStructureController::class, 'cloneVersion'])->name('clone');
+            Route::get('versions/{version}/export', [ProjectStructureController::class, 'export'])->name('export');
+        });
 
         // المسارات
         Route::prefix('paths')->name('paths.')->group(function () {
