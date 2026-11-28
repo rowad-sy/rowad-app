@@ -74,16 +74,29 @@ it('imports a portable json structure into the project page and creates a draft'
 
     $this->actingAs($user)->get(route('admin.projects.structure.show', [$project, 'version' => $version->id]))
         ->assertOk()
-        ->assertSee('المخطط التنظيمي')
-        ->assertSee('إدارة الهيكلية')
+        ->assertSee('الهيكلية التنظيمية لمشروع')
+        ->assertSee('ملاءمة')
         ->assertSee(route('admin.projects.structure.print', [$project, $version]), false)
         ->assertSee('structure-chart-canvas', false)
         ->assertSeeInOrder(['مدير المشروع', 'الفريق']);
+
+    $this->actingAs($user)->get(route('admin.projects.structure.edit', [$project, 'version' => $version->id]))
+        ->assertOk()
+        ->assertSee('استيراد إصدار جديد')
+        ->assertSee('js-add-structure-child', false)
+        ->assertSee('بحث في العناصر');
+
+    $this->actingAs($user)->get(route('admin.projects.structures.index'))
+        ->assertOk()
+        ->assertSee('هيكليات المشاريع')
+        ->assertSee($project->name)
+        ->assertSee('تحرير / استيراد');
 
     $this->actingAs($user)->get(route('admin.projects.structure.print', [$project, $version]))
         ->assertOk()
         ->assertSee('@page { size: A4 portrait; margin: 0; }', false)
         ->assertSee('حفظ PDF / طباعة')
+        ->assertSee('تقسيم الفروع')
         ->assertSee('هيكلية مشروع المشروع الهدف')
         ->assertSeeInOrder(['مدير المشروع', 'الفريق']);
 });

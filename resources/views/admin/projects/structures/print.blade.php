@@ -14,6 +14,8 @@
         body { margin: 0; background: #eef0f2; color: #1f1f1f; font-family: 'Sakkal Majalla', 'Tajawal Local', sans-serif; }
         .print-actions { width: 210mm; max-width: calc(100% - 2rem); margin: 1rem auto; display: flex; gap: .5rem; align-items: center; }
         .print-sheet { position: relative; width: 210mm; height: 297mm; margin: 0 auto 10mm; padding: 12mm 13mm 14mm; overflow: hidden; background: #fff; }
+        .print-sheet { page-break-after: always; }
+        .print-sheet:last-of-type { page-break-after: auto; }
         .sheet-head { height: 23mm; display: flex; align-items: center; justify-content: space-between; gap: 10mm; border-top: 3px solid var(--accent); border-bottom: 2px solid var(--accent); padding: 2mm 1mm; }
         .sheet-head img { width: auto; height: 14mm; }
         .sheet-head__department { color: var(--accent-strong); font-size: 13pt; font-weight: 700; }
@@ -21,6 +23,7 @@
         .sheet-meta { min-height: 13mm; display: flex; justify-content: space-between; gap: 6mm; align-items: center; color: #555; font-size: 8.5pt; }
         .sheet-meta strong { color: #222; }
         .chart-title { width: 76%; margin: 2mm auto 4mm; padding: 2mm 6mm; border-radius: 5mm; background: var(--accent); color: #fff; font-size: 15pt; font-weight: 700; text-align: center; }
+        .chart-ancestors { margin: -1mm auto 3mm; color: #666; font-size: 8pt; text-align: center; }
         .print-chart-frame { display: flex; align-items: flex-start; justify-content: center; width: 184mm; height: 210mm; overflow: hidden; }
         .structure-chart-canvas { width: max-content; min-width: max-content; transform-origin: top center; }
         .structure-chart-level { position: relative; display: flex; justify-content: center; gap: 8mm; margin: 0; padding: 13mm 0 0; list-style: none; }
@@ -51,9 +54,11 @@
     <div class="print-actions">
         <button class="btn btn-primary" type="button" onclick="window.print()"><i class="bi bi-file-earmark-pdf"></i> حفظ PDF / طباعة</button>
         <a class="btn btn-outline-secondary" href="{{ route('admin.projects.structure.show', [$project, 'version' => $version->id]) }}">رجوع</a>
-        <span class="text-muted small">A4 عمودي - يُضبط حجم المخطط تلقائياً</span>
+        <a class="btn {{ $printLayout === 'single' ? 'btn-secondary' : 'btn-outline-secondary' }}" href="{{ route('admin.projects.structure.print', [$project, $version, 'layout' => 'single']) }}">صفحة واحدة</a>
+        <a class="btn {{ $printLayout === 'branches' ? 'btn-secondary' : 'btn-outline-secondary' }}" href="{{ route('admin.projects.structure.print', [$project, $version, 'layout' => 'branches']) }}">تقسيم الفروع</a>
     </div>
 
+    @foreach ($printPages as $pageIndex => $printPage)
     <main class="print-sheet">
         <header class="sheet-head">
             <div>
@@ -70,23 +75,28 @@
         </div>
 
         <div class="chart-title">هيكلية مشروع {{ $project->name }}</div>
-        <div class="print-chart-frame" id="print-chart-frame">
-            <div class="structure-chart-canvas" id="print-chart-canvas">
-                @include('admin.projects.structures._chart', ['nodes' => $version->rootNodes])
+        @if ($printPage['ancestors']->isNotEmpty())
+            <div class="chart-ancestors">{{ $printPage['ancestors']->pluck('title')->join(' ← ') }}</div>
+        @endif
+        <div class="print-chart-frame">
+            <div class="structure-chart-canvas">
+                @include('admin.projects.structures._chart', ['nodes' => $printPage['nodes']])
             </div>
         </div>
 
-        <footer class="page-number">مؤسسة الرواد للتعاون والتنمية</footer>
+        <footer class="page-number">مؤسسة الرواد للتعاون والتنمية · صفحة {{ $pageIndex + 1 }} من {{ count($printPages) }}</footer>
     </main>
+    @endforeach
 
     <script>
         function fitStructureChart() {
-            const frame = document.getElementById('print-chart-frame');
-            const chart = document.getElementById('print-chart-canvas');
-            if (!frame || !chart) return;
-            chart.style.zoom = 1;
-            const scale = Math.min(1, frame.clientWidth / chart.scrollWidth, frame.clientHeight / chart.scrollHeight);
-            chart.style.zoom = Math.max(.1, scale);
+            document.querySelectorAll('.print-chart-frame').forEach(frame => {
+                const chart = frame.querySelector('.structure-chart-canvas');
+                if (!chart) return;
+                chart.style.zoom = 1;
+                const scale = Math.min(1, frame.clientWidth / chart.scrollWidth, frame.clientHeight / chart.scrollHeight);
+                chart.style.zoom = Math.max(.1, scale);
+            });
         }
         window.addEventListener('load', fitStructureChart);
         window.addEventListener('beforeprint', fitStructureChart);

@@ -20,13 +20,51 @@ class ProjectStructureController extends Controller
 {
     public function __construct(private readonly ProjectStructureJsonService $json)
     {
-        $this->middleware('permission:App\Models\Admin\Project,view')->only(['show', 'export', 'print']);
-        $this->middleware('permission:App\Models\Admin\Project,edit')->except(['show', 'export', 'print']);
+        $this->middleware('permission:App\Models\Admin\Project,view')->only(['index', 'show', 'export', 'print']);
+        $this->middleware('permission:App\Models\Admin\Project,edit')->except(['index', 'show', 'export', 'print']);
+    }
+
+    public function index(Request $request)
+    {
+        $projects = Project::query()
+            ->with(['path', 'structure.versions.centers', 'structure.versions.nodes'])
+            ->when($request->filled('search'), fn ($query) => $query->where('projects.name', 'like', '%'.$request->string('search').'%'))
+            ->get()
+            ->filter(fn (Project $project) => PermissionHelper::can(auth()->user(), Project::class, 'view', $project->id, null, $project->id))
+            ->when($request->structure === 'with', fn ($items) => $items->filter->structure)
+            ->when($request->structure === 'without', fn ($items) => $items->reject->structure)
+            ->sortBy(fn (Project $project) => [$project->path?->sort_order ?? PHP_INT_MAX, $project->sort_order ?? PHP_INT_MAX, $project->name])
+            ->values();
+
+        return view('admin.projects.structures.index', compact('projects'));
     }
 
     public function show(Project $project, Request $request)
     {
         $this->authorizeProject($project, 'view');
+        $project->load(['centers', 'structure.versions.centers']);
+        $structure = $project->structure;
+        $version = null;
+
+        if ($structure) {
+            $version = $request->filled('version')
+                ? $structure->versions()->findOrFail($request->integer('version'))
+                : ($structure->versions()->where('status', 'draft')->first() ?? $structure->publishedVersion() ?? $structure->latestVersion());
+            $version?->load(['centers', 'nodes.children', 'rootNodes']);
+        }
+
+        return view('admin.projects.structures.viewer', [
+            'project' => $project,
+            'structure' => $structure,
+            'version' => $version,
+            'nodeTypes' => ProjectStructureNode::TYPES,
+            'jobPositions' => JobPosition::orderBy('title_ar')->get(),
+        ]);
+    }
+
+    public function edit(Project $project, Request $request)
+    {
+        $this->authorizeProject($project, 'edit');
         $project->load(['centers', 'structure.versions.centers']);
         $structure = $project->structure;
         $version = null;
@@ -66,7 +104,7 @@ class ProjectStructureController extends Controller
         }
         $version = $this->json->import($project, $payload, $validated['centers'] ?? [], auth()->id());
 
-        return redirect()->route('admin.projects.structure.show', [$project, 'version' => $version->id])
+        return redirect()->route('admin.projects.structure.edit', [$project, 'version' => $version->id])
             ->with('success', 'تم استيراد الهيكلية كمسودة جديدة. راجعها ثم انشرها.');
     }
 
@@ -86,7 +124,7 @@ class ProjectStructureController extends Controller
         ];
         $version = $this->json->import($project, $payload, $validated['centers'] ?? [], auth()->id());
 
-        return redirect()->route('admin.projects.structure.show', [$project, 'version' => $version->id])
+        return redirect()->route('admin.projects.structure.edit', [$project, 'version' => $version->id])
             ->with('success', 'تم إنشاء مسودة فارغة. يمكنك إضافة عناصرها الآن.');
     }
 
@@ -193,7 +231,7 @@ class ProjectStructureController extends Controller
             auth()->id()
         );
 
-        return redirect()->route('admin.projects.structure.show', [$project, 'version' => $draft->id])
+        return redirect()->route('admin.projects.structure.edit', [$project, 'version' => $draft->id])
             ->with('success', 'تم إنشاء مسودة جديدة من الإصدار المحدد.');
     }
 
@@ -208,16 +246,42 @@ class ProjectStructureController extends Controller
         }, "$name-structure-v{$version->version_number}.json", ['Content-Type' => 'application/json; charset=UTF-8']);
     }
 
-    public function print(Project $project, ProjectStructureVersion $version)
+    public function print(Project $project, ProjectStructureVersion $version, Request $request)
     {
         $this->authorizeProject($project, 'view');
         $this->assertVersionProject($project, $version);
         $version->load(['centers', 'nodes.children', 'rootNodes']);
 
+        $printPages = [['nodes' => $version->rootNodes, 'ancestors' => collect()]];
+        if ($request->input('layout') === 'branches' && $version->rootNodes->isNotEmpty()) {
+            if ($version->rootNodes->count() > 1) {
+                $printPages = $version->rootNodes->map(fn ($node) => [
+                    'nodes' => collect([$node]),
+                    'ancestors' => collect(),
+                ])->all();
+            } else {
+                $cursor = $version->rootNodes->first();
+                $ancestors = collect();
+                while ($cursor->children->count() === 1) {
+                    $ancestors->push($cursor);
+                    $cursor = $cursor->children->first();
+                }
+                if ($cursor->children->count() > 1) {
+                    $ancestors->push($cursor);
+                    $printPages = $cursor->children->map(fn ($branch) => [
+                        'nodes' => collect([$branch]),
+                        'ancestors' => $ancestors,
+                    ])->all();
+                }
+            }
+        }
+
         return view('admin.projects.structures.print', [
             'project' => $project,
             'version' => $version,
             'nodeTypes' => ProjectStructureNode::TYPES,
+            'printPages' => $printPages,
+            'printLayout' => $request->input('layout', 'single'),
         ]);
     }
 

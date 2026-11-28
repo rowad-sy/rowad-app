@@ -1,12 +1,13 @@
 @extends('admin.layouts.master')
 
-@section('title', 'هيكلية ' . $project->name)
+@section('title', 'تحرير هيكلية ' . $project->name)
 
 @section('content')
-<x-page-header :title="'هيكلية ' . $project->name" description="إدارة الهيكلية التنظيمية وإصداراتها واستيرادها وتصديرها بصيغة JSON"
+<x-page-header :title="'تحرير هيكلية ' . $project->name" description="إدارة المسودة والعناصر والمراكز والاستيراد والنشر"
                :breadcrumb="[['label' => 'المشاريع', 'url' => route('admin.projects.index')], ['label' => $project->name, 'url' => route('admin.projects.overview', $project)], ['label' => 'الهيكلية']]">
     <a href="{{ route('admin.projects.overview', $project) }}" class="btn btn-outline-secondary btn-sm"><i class="bi bi-arrow-right me-1"></i>المشروع</a>
     @if ($version)
+        <a href="{{ route('admin.projects.structure.show', [$project, 'version' => $version->id]) }}" class="btn btn-outline-secondary btn-sm"><i class="bi bi-diagram-3 me-1"></i>عرض المخطط</a>
         <a href="{{ route('admin.projects.structure.export', [$project, $version]) }}" class="btn btn-outline-primary btn-sm"><i class="bi bi-download me-1"></i>JSON</a>
         <a href="{{ route('admin.projects.structure.print', [$project, $version]) }}" target="_blank" class="btn btn-primary btn-sm"><i class="bi bi-file-earmark-pdf me-1"></i>PDF / طباعة</a>
     @endif
@@ -48,7 +49,7 @@
     <div class="d-flex flex-wrap gap-2 align-items-center mb-3">
         <strong>{{ $structure->name }}</strong>
         @foreach ($structure->versions as $item)
-            <a href="{{ route('admin.projects.structure.show', [$project, 'version' => $item->id]) }}"
+            <a href="{{ route('admin.projects.structure.edit', [$project, 'version' => $item->id]) }}"
                class="btn btn-sm {{ $version && $item->id === $version->id ? 'btn-primary' : 'btn-outline-secondary' }}">
                 الإصدار {{ $item->version_number }} · {{ ['draft' => 'مسودة', 'published' => 'منشور', 'archived' => 'مؤرشف'][$item->status] ?? $item->status }}
             </a>
@@ -70,19 +71,19 @@
                     @else
                         <ul class="nav nav-tabs structure-view-tabs mb-3" role="tablist">
                             <li class="nav-item" role="presentation">
-                                <button class="nav-link active" data-bs-toggle="tab" data-bs-target="#structure-chart-pane" type="button" role="tab" aria-controls="structure-chart-pane" aria-selected="true">
+                                <button class="nav-link" data-bs-toggle="tab" data-bs-target="#structure-chart-pane" type="button" role="tab" aria-controls="structure-chart-pane" aria-selected="false">
                                     <i class="bi bi-diagram-3 me-1"></i>المخطط التنظيمي
                                 </button>
                             </li>
                             <li class="nav-item" role="presentation">
-                                <button class="nav-link" data-bs-toggle="tab" data-bs-target="#structure-tree-pane" type="button" role="tab" aria-controls="structure-tree-pane" aria-selected="false">
+                                <button class="nav-link active" data-bs-toggle="tab" data-bs-target="#structure-tree-pane" type="button" role="tab" aria-controls="structure-tree-pane" aria-selected="true">
                                     <i class="bi bi-list-nested me-1"></i>إدارة الهيكلية
                                 </button>
                             </li>
                         </ul>
 
                         <div class="tab-content">
-                            <div class="tab-pane fade show active" id="structure-chart-pane" role="tabpanel" tabindex="0">
+                            <div class="tab-pane fade" id="structure-chart-pane" role="tabpanel" tabindex="0">
                                 <div class="structure-chart-brand mb-3">
                                     <div>
                                         <div class="structure-chart-brand__department">إدارة المشاريع</div>
@@ -105,8 +106,11 @@
                                     </div>
                                 </div>
                             </div>
-                            <div class="tab-pane fade" id="structure-tree-pane" role="tabpanel" tabindex="0">
-                                <p class="text-muted small">استخدم هذا العرض لتعديل العناصر وترتيبها ومراجعة الملاحظات.</p>
+                            <div class="tab-pane fade show active" id="structure-tree-pane" role="tabpanel" tabindex="0">
+                                <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+                                    <p class="text-muted small mb-0">اختر تعديل العنصر أو أضف عنصراً تابعاً له مباشرة.</p>
+                                    <input id="structure-node-search" class="form-control form-control-sm structure-node-search" placeholder="بحث في العناصر...">
+                                </div>
                                 @include('admin.projects.structures._tree', ['nodes' => $version->rootNodes])
                             </div>
                         </div>
@@ -115,7 +119,7 @@
             </div>
             <div class="col-lg-4">
                 @if ($version->status === 'draft')
-                    <div class="card mb-3"><div class="card-body">
+                    <div class="card mb-3 structure-editor-panel"><div class="card-body">
                         <h2 class="h5" id="node-form-title">إضافة عنصر</h2>
                         <form method="POST" action="{{ route('admin.projects.structure.nodes.save', [$project, $version]) }}" id="structure-node-form">
                             @csrf
@@ -132,6 +136,17 @@
                             <label class="form-label" for="node-notes">ملاحظات</label>
                             <textarea id="node-notes" name="notes" class="form-control mb-3" rows="2"></textarea>
                             <div class="d-flex gap-2"><button class="btn btn-primary" type="submit">حفظ</button><button class="btn btn-outline-secondary d-none" type="button" id="cancel-node-edit">إلغاء التعديل</button></div>
+                        </form>
+                    </div></div>
+
+                    <div class="card mb-3"><div class="card-body">
+                        <h2 class="h5">استيراد إصدار جديد</h2>
+                        <p class="text-muted small">ينشئ ملف JSON مسودة جديدة مستقلة ولا يغيّر الإصدار المنشور.</p>
+                        <form method="POST" action="{{ route('admin.projects.structure.import', $project) }}" enctype="multipart/form-data">
+                            @csrf
+                            <input type="file" name="structure_file" accept="application/json,.json" class="form-control form-control-sm mb-2" required>
+                            @include('admin.projects.structures._centers', ['centerInputIdPrefix' => 'reimport-' . $version->id])
+                            <button class="btn btn-outline-primary btn-sm" type="submit" onclick="return confirm('سيتم إنشاء مسودة جديدة من الملف. متابعة؟')"><i class="bi bi-upload me-1"></i>استيراد كمسودة جديدة</button>
                         </form>
                     </div></div>
 
@@ -177,6 +192,8 @@
     border-radius: .5rem;
     background: linear-gradient(135deg, rgba(var(--bs-primary-rgb), .025), rgba(var(--bs-secondary-rgb), .015));
 }
+.structure-node-search { width: min(100%, 280px); }
+.structure-editor-panel { position: sticky; top: 1rem; }
 .structure-chart-brand {
     display: flex;
     align-items: center;
@@ -293,6 +310,28 @@ document.addEventListener('DOMContentLoaded', function () {
         cancel.classList.remove('d-none');
         form.scrollIntoView({behavior: 'smooth', block: 'start'});
     }));
+    document.querySelectorAll('.js-add-structure-child').forEach(button => button.addEventListener('click', function () {
+        form.reset();
+        document.getElementById('node-id').value = '';
+        document.getElementById('node-parent').value = this.dataset.parentId;
+        document.getElementById('node-order').value = '1';
+        document.getElementById('node-form-title').textContent = 'إضافة عنصر تابع لـ ' + this.dataset.parentTitle;
+        cancel.classList.remove('d-none');
+        document.getElementById('node-title').focus();
+        form.scrollIntoView({behavior: 'smooth', block: 'start'});
+    }));
+    const search = document.getElementById('structure-node-search');
+    if (search) search.addEventListener('input', function () {
+        const term = this.value.trim().toLocaleLowerCase('ar');
+        const items = [...document.querySelectorAll('.structure-tree-item')];
+        items.forEach(item => item.classList.toggle('d-none', term !== ''));
+        if (term === '') return;
+        items.filter(item => item.querySelector(':scope > div')?.textContent.toLocaleLowerCase('ar').includes(term)).forEach(item => {
+            item.classList.remove('d-none');
+            let parent = item.parentElement?.closest('.structure-tree-item');
+            while (parent) { parent.classList.remove('d-none'); parent = parent.parentElement?.closest('.structure-tree-item'); }
+        });
+    });
     cancel.addEventListener('click', function () { form.reset(); document.getElementById('node-id').value = ''; document.getElementById('node-order').value = '1'; document.getElementById('node-form-title').textContent = 'إضافة عنصر'; cancel.classList.add('d-none'); });
 });
 </script>

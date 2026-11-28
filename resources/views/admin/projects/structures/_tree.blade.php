@@ -1,6 +1,6 @@
 <ul class="list-unstyled ps-0 ms-0">
     @foreach ($nodes as $treeNode)
-        <li class="mb-2">
+        <li class="mb-2 structure-tree-item">
             <div class="border rounded p-2 bg-white d-flex justify-content-between gap-2 align-items-start">
                 <div>
                     <div class="fw-semibold">
@@ -29,6 +29,10 @@
                         ];
                     @endphp
                     <div class="d-flex gap-1">
+                        <button type="button" class="btn btn-sm btn-outline-primary js-add-structure-child"
+                                data-parent-id="{{ $treeNode->id }}" data-parent-title="{{ $treeNode->title }}" title="إضافة عنصر تابع">
+                            <i class="bi bi-plus-lg"></i>
+                        </button>
                         <button type="button" class="btn btn-sm btn-outline-secondary js-edit-structure-node"
                                 data-node='@json($nodeEditorData)'>
                             <i class="bi bi-pencil"></i>

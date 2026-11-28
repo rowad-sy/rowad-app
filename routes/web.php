@@ -211,8 +211,10 @@ Route::middleware(['auth', 'verified', 'active', 'password_changed'])->group(fun
 
         // صفحة المشروع المخصصة (Hub)
         Route::get('projects/{project}/overview', [ProjectHubController::class, 'show'])->name('projects.overview');
+        Route::get('project-structures', [ProjectStructureController::class, 'index'])->name('projects.structures.index');
         Route::prefix('projects/{project}/structure')->name('projects.structure.')->group(function () {
             Route::get('/', [ProjectStructureController::class, 'show'])->name('show');
+            Route::get('edit', [ProjectStructureController::class, 'edit'])->name('edit');
             Route::post('import', [ProjectStructureController::class, 'import'])->name('import');
             Route::post('blank', [ProjectStructureController::class, 'createBlank'])->name('blank');
             Route::post('versions/{version}/nodes', [ProjectStructureController::class, 'saveNode'])->name('nodes.save');

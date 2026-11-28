@@ -11,6 +11,7 @@
     $kpis = array_values(array_filter([
         ['label' => 'المراكز', 'value' => $centersCount, 'icon' => 'bi-geo-alt', 'url' => route('admin.centers.index')],
         ['label' => 'المشاريع', 'value' => $projectsCount, 'icon' => 'bi-briefcase', 'url' => route('admin.projects.index')],
+        ['label' => 'هيكليات المشاريع', 'value' => $projectStructuresCount, 'icon' => 'bi-diagram-3', 'url' => route('admin.projects.structures.index')],
         ['label' => 'المستخدمين', 'value' => $usersCount, 'icon' => 'bi-people', 'url' => route('admin.users.index')],
         ['label' => 'المجموعات', 'value' => $groupsCount, 'icon' => 'bi-shield-check', 'url' => route('admin.groups.index')],
     ], fn ($k) => $k['value'] !== null));
