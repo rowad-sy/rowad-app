@@ -8,6 +8,7 @@
     <a href="{{ route('admin.projects.overview', $project) }}" class="btn btn-outline-secondary btn-sm"><i class="bi bi-arrow-right me-1"></i>المشروع</a>
     @if ($version)
         <a href="{{ route('admin.projects.structure.export', [$project, $version]) }}" class="btn btn-outline-primary btn-sm"><i class="bi bi-download me-1"></i>JSON</a>
+        <a href="{{ route('admin.projects.structure.print', [$project, $version]) }}" target="_blank" class="btn btn-primary btn-sm"><i class="bi bi-file-earmark-pdf me-1"></i>PDF / طباعة</a>
     @endif
 </x-page-header>
 
@@ -82,6 +83,13 @@
 
                         <div class="tab-content">
                             <div class="tab-pane fade show active" id="structure-chart-pane" role="tabpanel" tabindex="0">
+                                <div class="structure-chart-brand mb-3">
+                                    <div>
+                                        <div class="structure-chart-brand__department">إدارة المشاريع</div>
+                                        <div class="structure-chart-brand__title">الهيكلية التنظيمية لمشروع {{ $project->name }}</div>
+                                    </div>
+                                    <img src="{{ asset('branding/logo.png') }}" alt="شعار مؤسسة الرواد">
+                                </div>
                                 <div class="structure-chart-toolbar d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
                                     <div class="text-muted small">اسحب أفقياً لرؤية الفروع الممتدة.</div>
                                     <div class="btn-group btn-group-sm" role="group" aria-label="أدوات عرض المخطط">
@@ -169,6 +177,18 @@
     border-radius: .5rem;
     background: linear-gradient(135deg, rgba(var(--bs-primary-rgb), .025), rgba(var(--bs-secondary-rgb), .015));
 }
+.structure-chart-brand {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+    padding: .7rem 1rem;
+    border-top: 3px solid #ff8427;
+    border-bottom: 2px solid #ff8427;
+}
+.structure-chart-brand img { width: auto; height: 48px; }
+.structure-chart-brand__department { color: #d96a10; font-weight: 700; font-size: .85rem; }
+.structure-chart-brand__title { color: #1f1f1f; font-weight: 800; font-size: 1.05rem; }
 .structure-chart-canvas {
     width: max-content;
     min-width: 100%;
@@ -221,19 +241,15 @@
     width: 190px;
     min-height: 86px;
     padding: .8rem .9rem;
-    border: 1px solid #d8dee8;
-    border-top: 4px solid var(--bs-primary);
-    border-radius: .65rem;
+    border: 1.5px solid #e97132;
+    border-radius: .85rem;
     background: var(--bs-body-bg);
-    box-shadow: 0 .2rem .7rem rgba(20, 31, 51, .08);
+    box-shadow: .18rem .22rem .32rem rgba(0, 0, 0, .16);
     text-align: center;
 }
-.structure-chart-node--group { border-top-color: var(--bs-info); }
-.structure-chart-node--external { border-top-color: var(--bs-warning); }
-.structure-chart-node--note { border-top-color: var(--bs-secondary); }
 .structure-chart-node__title { font-weight: 700; line-height: 1.35; }
 .structure-chart-node__meta { display: flex; justify-content: center; gap: .6rem; margin-top: .45rem; color: var(--bs-secondary-color); font-size: .78rem; }
-.structure-chart-node__count { color: var(--bs-primary); font-weight: 700; }
+.structure-chart-node__count { color: #e97132; font-weight: 800; font-size: .9rem; }
 .structure-chart-node__external { margin-top: .4rem; font-size: .75rem; color: var(--bs-warning-text-emphasis); }
 @media (max-width: 767.98px) {
     .structure-chart-viewport { min-height: 340px; padding-inline: .5rem; }

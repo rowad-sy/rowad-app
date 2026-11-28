@@ -7,7 +7,7 @@
                     <span>{{ $nodeTypes[$chartNode->type] ?? $chartNode->type }}</span>
                     @if (!is_null($chartNode->required_count))
                         <span class="structure-chart-node__count" title="العدد المطلوب">
-                            <i class="bi bi-people"></i> {{ $chartNode->required_count }}
+                            ({{ $chartNode->required_count }})
                         </span>
                     @endif
                 </div>

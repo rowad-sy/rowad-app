@@ -221,6 +221,7 @@ Route::middleware(['auth', 'verified', 'active', 'password_changed'])->group(fun
             Route::post('versions/{version}/publish', [ProjectStructureController::class, 'publish'])->name('publish');
             Route::post('versions/{version}/clone', [ProjectStructureController::class, 'cloneVersion'])->name('clone');
             Route::get('versions/{version}/export', [ProjectStructureController::class, 'export'])->name('export');
+            Route::get('versions/{version}/print', [ProjectStructureController::class, 'print'])->name('print');
         });
 
         // المسارات

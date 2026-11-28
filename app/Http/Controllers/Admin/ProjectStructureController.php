@@ -20,8 +20,8 @@ class ProjectStructureController extends Controller
 {
     public function __construct(private readonly ProjectStructureJsonService $json)
     {
-        $this->middleware('permission:App\Models\Admin\Project,view')->only(['show', 'export']);
-        $this->middleware('permission:App\Models\Admin\Project,edit')->except(['show', 'export']);
+        $this->middleware('permission:App\Models\Admin\Project,view')->only(['show', 'export', 'print']);
+        $this->middleware('permission:App\Models\Admin\Project,edit')->except(['show', 'export', 'print']);
     }
 
     public function show(Project $project, Request $request)
@@ -206,6 +206,19 @@ class ProjectStructureController extends Controller
         return response()->streamDownload(function () use ($version) {
             echo json_encode($this->json->export($version), JSON_UNESCAPED_UNICODE | JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES);
         }, "$name-structure-v{$version->version_number}.json", ['Content-Type' => 'application/json; charset=UTF-8']);
+    }
+
+    public function print(Project $project, ProjectStructureVersion $version)
+    {
+        $this->authorizeProject($project, 'view');
+        $this->assertVersionProject($project, $version);
+        $version->load(['centers', 'nodes.children', 'rootNodes']);
+
+        return view('admin.projects.structures.print', [
+            'project' => $project,
+            'version' => $version,
+            'nodeTypes' => ProjectStructureNode::TYPES,
+        ]);
     }
 
     private function assertVersionProject(Project $project, ProjectStructureVersion $version): void
