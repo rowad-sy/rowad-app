@@ -59,7 +59,7 @@
             <div class="col-lg-8">
                 <div class="card"><div class="card-body">
                     <div class="d-flex justify-content-between align-items-center mb-3">
-                        <h2 class="h5 mb-0">الشجرة التنظيمية</h2>
+                        <h2 class="h5 mb-0">الهيكلية التنظيمية</h2>
                         <span class="badge {{ $version->status === 'published' ? 'text-bg-success' : ($version->status === 'draft' ? 'text-bg-warning' : 'text-bg-secondary') }}">
                             {{ ['draft' => 'مسودة', 'published' => 'منشور', 'archived' => 'مؤرشف'][$version->status] }}
                         </span>
@@ -67,7 +67,41 @@
                     @if ($version->rootNodes->isEmpty())
                         <div class="text-muted text-center py-5">لا تحتوي المسودة على عناصر بعد.</div>
                     @else
-                        @include('admin.projects.structures._tree', ['nodes' => $version->rootNodes])
+                        <ul class="nav nav-tabs structure-view-tabs mb-3" role="tablist">
+                            <li class="nav-item" role="presentation">
+                                <button class="nav-link active" data-bs-toggle="tab" data-bs-target="#structure-chart-pane" type="button" role="tab" aria-controls="structure-chart-pane" aria-selected="true">
+                                    <i class="bi bi-diagram-3 me-1"></i>المخطط التنظيمي
+                                </button>
+                            </li>
+                            <li class="nav-item" role="presentation">
+                                <button class="nav-link" data-bs-toggle="tab" data-bs-target="#structure-tree-pane" type="button" role="tab" aria-controls="structure-tree-pane" aria-selected="false">
+                                    <i class="bi bi-list-nested me-1"></i>إدارة الهيكلية
+                                </button>
+                            </li>
+                        </ul>
+
+                        <div class="tab-content">
+                            <div class="tab-pane fade show active" id="structure-chart-pane" role="tabpanel" tabindex="0">
+                                <div class="structure-chart-toolbar d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+                                    <div class="text-muted small">اسحب أفقياً لرؤية الفروع الممتدة.</div>
+                                    <div class="btn-group btn-group-sm" role="group" aria-label="أدوات عرض المخطط">
+                                        <button class="btn btn-outline-secondary" type="button" id="structure-zoom-out" title="تصغير"><i class="bi bi-dash-lg"></i></button>
+                                        <button class="btn btn-outline-secondary" type="button" id="structure-zoom-reset">100%</button>
+                                        <button class="btn btn-outline-secondary" type="button" id="structure-zoom-in" title="تكبير"><i class="bi bi-plus-lg"></i></button>
+                                        <button class="btn btn-outline-secondary" type="button" onclick="window.print()" title="طباعة"><i class="bi bi-printer"></i></button>
+                                    </div>
+                                </div>
+                                <div class="structure-chart-viewport" id="structure-chart-viewport">
+                                    <div class="structure-chart-canvas" id="structure-chart-canvas">
+                                        @include('admin.projects.structures._chart', ['nodes' => $version->rootNodes])
+                                    </div>
+                                </div>
+                            </div>
+                            <div class="tab-pane fade" id="structure-tree-pane" role="tabpanel" tabindex="0">
+                                <p class="text-muted small">استخدم هذا العرض لتعديل العناصر وترتيبها ومراجعة الملاحظات.</p>
+                                @include('admin.projects.structures._tree', ['nodes' => $version->rootNodes])
+                            </div>
+                        </div>
                     @endif
                 </div></div>
             </div>
@@ -125,9 +159,113 @@
 @endif
 @endsection
 
+@push('styles')
+<style>
+.structure-chart-viewport {
+    overflow: auto;
+    min-height: 420px;
+    padding: 2rem 1rem;
+    border: 1px solid var(--bs-border-color);
+    border-radius: .5rem;
+    background: linear-gradient(135deg, rgba(var(--bs-primary-rgb), .025), rgba(var(--bs-secondary-rgb), .015));
+}
+.structure-chart-canvas {
+    width: max-content;
+    min-width: 100%;
+    transform-origin: top center;
+    transition: zoom .15s ease;
+}
+.structure-chart-level {
+    position: relative;
+    display: flex;
+    justify-content: center;
+    gap: 1.25rem;
+    margin: 0;
+    padding: 2.5rem 0 0;
+    list-style: none;
+}
+.structure-chart-canvas > .structure-chart-level { padding-top: 0; }
+.structure-chart-branch {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    padding: 0 .4rem;
+}
+.structure-chart-branch::before,
+.structure-chart-branch::after {
+    content: '';
+    position: absolute;
+    top: -1.25rem;
+    width: 50%;
+    height: 1.25rem;
+    border-top: 2px solid #c7ced8;
+}
+.structure-chart-branch::before { right: 50%; border-right: 2px solid #c7ced8; }
+.structure-chart-branch::after { left: 50%; border-left: 2px solid #c7ced8; }
+.structure-chart-branch:only-child::before,
+.structure-chart-branch:only-child::after { display: none; }
+.structure-chart-branch:first-child::before,
+.structure-chart-branch:last-child::after { border-top-color: transparent; }
+.structure-chart-branch > .structure-chart-level::before {
+    content: '';
+    position: absolute;
+    top: 0;
+    left: 50%;
+    height: 1.25rem;
+    border-left: 2px solid #c7ced8;
+}
+.structure-chart-node {
+    position: relative;
+    z-index: 1;
+    width: 190px;
+    min-height: 86px;
+    padding: .8rem .9rem;
+    border: 1px solid #d8dee8;
+    border-top: 4px solid var(--bs-primary);
+    border-radius: .65rem;
+    background: var(--bs-body-bg);
+    box-shadow: 0 .2rem .7rem rgba(20, 31, 51, .08);
+    text-align: center;
+}
+.structure-chart-node--group { border-top-color: var(--bs-info); }
+.structure-chart-node--external { border-top-color: var(--bs-warning); }
+.structure-chart-node--note { border-top-color: var(--bs-secondary); }
+.structure-chart-node__title { font-weight: 700; line-height: 1.35; }
+.structure-chart-node__meta { display: flex; justify-content: center; gap: .6rem; margin-top: .45rem; color: var(--bs-secondary-color); font-size: .78rem; }
+.structure-chart-node__count { color: var(--bs-primary); font-weight: 700; }
+.structure-chart-node__external { margin-top: .4rem; font-size: .75rem; color: var(--bs-warning-text-emphasis); }
+@media (max-width: 767.98px) {
+    .structure-chart-viewport { min-height: 340px; padding-inline: .5rem; }
+    .structure-chart-node { width: 165px; }
+}
+@media print {
+    body * { visibility: hidden !important; }
+    #structure-chart-pane, #structure-chart-pane * { visibility: visible !important; }
+    #structure-chart-pane { position: absolute; inset: 0; width: 100%; background: #fff; }
+    .structure-chart-toolbar, .structure-view-tabs { display: none !important; }
+    .structure-chart-viewport { overflow: visible; border: 0; min-height: 0; }
+    .structure-chart-canvas { zoom: .75 !important; }
+}
+</style>
+@endpush
+
 @push('scripts')
 <script>
 document.addEventListener('DOMContentLoaded', function () {
+    const chart = document.getElementById('structure-chart-canvas');
+    const resetZoom = document.getElementById('structure-zoom-reset');
+    if (chart && resetZoom) {
+        let zoom = 1;
+        const applyZoom = () => {
+            chart.style.zoom = zoom;
+            resetZoom.textContent = Math.round(zoom * 100) + '%';
+        };
+        document.getElementById('structure-zoom-in').addEventListener('click', () => { zoom = Math.min(1.5, zoom + .1); applyZoom(); });
+        document.getElementById('structure-zoom-out').addEventListener('click', () => { zoom = Math.max(.5, zoom - .1); applyZoom(); });
+        resetZoom.addEventListener('click', () => { zoom = 1; applyZoom(); });
+    }
+
     const form = document.getElementById('structure-node-form');
     if (!form) return;
     const fields = {id: 'node-id', parent_id: 'node-parent', type: 'node-type', title: 'node-title', required_count: 'node-count', sort_order: 'node-order', notes: 'node-notes', external_entity: 'node-external'};

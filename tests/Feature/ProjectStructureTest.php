@@ -71,6 +71,13 @@ it('imports a portable json structure into the project page and creates a draft'
     $manager = $version->nodes()->where('node_key', 'manager')->firstOrFail();
     $team = $version->nodes()->where('node_key', 'team')->firstOrFail();
     expect($team->parent_id)->toBe($manager->id);
+
+    $this->actingAs($user)->get(route('admin.projects.structure.show', [$project, 'version' => $version->id]))
+        ->assertOk()
+        ->assertSee('المخطط التنظيمي')
+        ->assertSee('إدارة الهيكلية')
+        ->assertSee('structure-chart-canvas', false)
+        ->assertSeeInOrder(['مدير المشروع', 'الفريق']);
 });
 
 it('rejects invalid parent ordering without leaving partial structure data', function () {
