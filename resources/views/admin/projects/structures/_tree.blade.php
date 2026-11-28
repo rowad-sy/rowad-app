@@ -16,9 +16,21 @@
                     @if ($treeNode->notes)<div class="small mt-1">{{ $treeNode->notes }}</div>@endif
                 </div>
                 @if ($version->status === 'draft')
+                    @php
+                        $nodeEditorData = [
+                            'id' => $treeNode->id,
+                            'parent_id' => $treeNode->parent_id,
+                            'type' => $treeNode->type,
+                            'title' => $treeNode->title,
+                            'required_count' => $treeNode->required_count,
+                            'sort_order' => $treeNode->sort_order,
+                            'notes' => $treeNode->notes,
+                            'external_entity' => $treeNode->external_entity,
+                        ];
+                    @endphp
                     <div class="d-flex gap-1">
                         <button type="button" class="btn btn-sm btn-outline-secondary js-edit-structure-node"
-                                data-node='@json(["id" => $treeNode->id, "parent_id" => $treeNode->parent_id, "type" => $treeNode->type, "title" => $treeNode->title, "required_count" => $treeNode->required_count, "sort_order" => $treeNode->sort_order, "notes" => $treeNode->notes, "external_entity" => $treeNode->external_entity])'>
+                                data-node='@json($nodeEditorData)'>
                             <i class="bi bi-pencil"></i>
                         </button>
                         <form method="POST" action="{{ route('admin.projects.structure.nodes.destroy', [$project, $version, $treeNode]) }}"
