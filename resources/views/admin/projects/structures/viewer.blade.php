@@ -23,6 +23,7 @@
         @endif
     </div></div>
 @else
+    @php($hasDocumentLayout = $version->nodes->contains(fn ($node) => filled($node->display_column)))
     <div class="d-flex flex-wrap align-items-center gap-2 mb-3">
         @foreach ($structure->versions as $item)
             <a href="{{ route('admin.projects.structure.show', [$project, 'version' => $item->id]) }}" class="btn btn-sm {{ $item->id === $version->id ? 'btn-primary' : 'btn-outline-secondary' }}">
@@ -54,7 +55,11 @@
         @else
             <div class="structure-chart-viewport" id="structure-chart-viewport">
                 <div class="structure-chart-canvas" id="structure-chart-canvas">
-                    @include('admin.projects.structures._chart', ['nodes' => $version->rootNodes])
+                    @if ($hasDocumentLayout)
+                        @include('admin.projects.structures._document_chart')
+                    @else
+                        @include('admin.projects.structures._chart', ['nodes' => $version->rootNodes])
+                    @endif
                 </div>
             </div>
             <div class="text-muted text-center small mt-2" id="chart-scale-note"></div>
@@ -86,6 +91,23 @@
 .structure-chart-node__meta { display:flex; justify-content:center; gap:.5rem; margin-top:.35rem; color:var(--bs-secondary-color); font-size:.74rem; }
 .structure-chart-node__count { color:#e97132; font-weight:800; font-size:.85rem; }
 .structure-chart-node__external { margin-top:.3rem; font-size:.72rem; color:var(--bs-warning-text-emphasis); }
+.document-structure-chart { --document-orange:#f36b21; --document-blue:#176985; position:relative; direction:rtl; width:760px; min-height:980px; padding:10px 22px 58px; background:#fff; color:#181818; }
+.document-structure-chart__project { height:42px; display:flex; align-items:center; justify-content:center; margin:0 18px 14px; background:var(--document-blue); color:#fff; font-weight:800; }
+.document-structure-chart__leadership { display:flex; flex-direction:column; align-items:center; }
+.document-structure-chart__top-node { position:relative; z-index:2; display:flex; align-items:center; justify-content:center; height:48px; margin-bottom:14px; border-radius:12px; box-shadow:2px 3px 5px rgba(0,0,0,.3); font-size:18px; font-weight:700; }
+.document-structure-chart__top-node:not(:last-child)::after { content:''; position:absolute; top:100%; left:50%; width:1px; height:15px; background:var(--document-orange); }
+.document-structure-chart__top-node.is-manager { width:72%; background:linear-gradient(#fa7a3e,var(--document-orange)); color:#fff; }
+.document-structure-chart__top-node.is-manager:nth-child(2) { width:58%; }
+.document-structure-chart__top-node.is-officer { width:47%; height:44px; justify-content:space-between; padding:0 26px; border:1px solid #ffb568; background:#fff; font-size:16px; }
+.document-structure-chart__top-node.is-officer b { color:var(--document-orange); font-size:14px; }
+.document-structure-chart__columns { position:relative; display:grid; grid-template-columns:repeat(3,1fr); direction:rtl; gap:64px; margin-top:10px; padding-top:15px; }
+.document-structure-chart__columns::before { content:''; position:absolute; top:-25px; right:11%; left:11%; height:40px; border-top:1px solid var(--document-orange); border-right:1px solid var(--document-orange); border-left:1px solid var(--document-orange); }
+.document-structure-chart__column { position:relative; z-index:1; display:flex; flex-direction:column; align-items:stretch; gap:12px; direction:rtl; }
+.document-structure-chart__column::before { content:''; position:absolute; top:-15px; right:50%; height:15px; border-right:1px solid var(--document-orange); }
+.document-structure-chart__node { min-height:38px; display:flex; align-items:center; justify-content:space-between; gap:8px; padding:5px 12px; border:1px solid #ffad55; border-radius:8px; background:#fff; box-shadow:2px 3px 5px rgba(0,0,0,.24); font-size:13px; line-height:1.25; }
+.document-structure-chart__node b { color:var(--document-orange); font-size:12px; font-weight:500; white-space:nowrap; }
+.document-structure-chart__note { padding:3px 10px; color:#176985; font-size:11px; line-height:1.8; text-align:right; }
+.document-structure-chart__locations { position:absolute; right:40px; bottom:14px; left:40px; padding:7px 12px; background:#ef6c2d; color:#fff; font-size:12px; text-align:center; }
 @media(max-width:767.98px){.structure-chart-brand img{height:38px}.structure-chart-viewport{min-height:320px;padding:1rem .25rem}.structure-chart-node{width:155px}}
 </style>
 @endpush

@@ -43,6 +43,8 @@ function structurePayload(): array
                 'title' => 'الفريق',
                 'required_count' => null,
                 'sort_order' => 1,
+                'display_column' => 'right',
+                'display_order' => 1,
             ],
         ],
     ];
@@ -64,6 +66,7 @@ it('imports a portable json structure into the project page and creates a draft'
     $version = $structure->versions()->firstOrFail();
     expect($structure->name)->toBe('هيكلية اختبار')
         ->and($version->status)->toBe('draft')
+        ->and($version->suggested_locations)->toBe(['جرابلس'])
         ->and($version->centers()->pluck('centers.id')->all())->toBe([$center->id])
         ->and($version->nodes()->count())->toBe(2)
         ->and(JobPosition::where('title_ar', 'مدير المشروع')->exists())->toBeTrue();
@@ -71,6 +74,8 @@ it('imports a portable json structure into the project page and creates a draft'
     $manager = $version->nodes()->where('node_key', 'manager')->firstOrFail();
     $team = $version->nodes()->where('node_key', 'team')->firstOrFail();
     expect($team->parent_id)->toBe($manager->id);
+    expect($team->display_column)->toBe('right')
+        ->and($team->display_order)->toBe(1);
 
     $this->actingAs($user)->get(route('admin.projects.structure.show', [$project, 'version' => $version->id]))
         ->assertOk()
@@ -78,6 +83,8 @@ it('imports a portable json structure into the project page and creates a draft'
         ->assertSee('ملاءمة')
         ->assertSee(route('admin.projects.structure.print', [$project, $version]), false)
         ->assertSee('structure-chart-canvas', false)
+        ->assertSee('document-structure-chart', false)
+        ->assertSee('أماكن التنفيذ: جرابلس')
         ->assertSeeInOrder(['مدير المشروع', 'الفريق']);
 
     $this->actingAs($user)->get(route('admin.projects.structure.edit', [$project, 'version' => $version->id]))
@@ -97,7 +104,8 @@ it('imports a portable json structure into the project page and creates a draft'
         ->assertSee('@page { size: A4 portrait; margin: 0; }', false)
         ->assertSee('حفظ PDF / طباعة')
         ->assertSee('تقسيم الفروع')
-        ->assertSee('هيكلية مشروع المشروع الهدف')
+        ->assertSee('مشروع المشروع الهدف')
+        ->assertSee('document-structure-chart', false)
         ->assertSeeInOrder(['مدير المشروع', 'الفريق']);
 });
 
@@ -130,6 +138,7 @@ it('publishes a draft and protects it from node changes', function () {
         'version_number' => 1,
         'status' => 'draft',
         'created_by' => $user->id,
+        'suggested_locations' => ['مارع'],
     ]);
 
     $this->actingAs($user)->post(route('admin.projects.structure.publish', [$project, $version]), [
@@ -142,6 +151,8 @@ it('publishes a draft and protects it from node changes', function () {
         'type' => 'position',
         'title' => 'عنصر غير مسموح',
         'sort_order' => 1,
+        'display_column' => 'center',
+        'display_order' => 2,
     ])->assertStatus(422);
     expect(ProjectStructureNode::where('version_id', $version->id)->count())->toBe(0);
 });
@@ -160,6 +171,7 @@ it('exports json without database project identifiers', function () {
         'version_number' => 1,
         'status' => 'draft',
         'created_by' => $user->id,
+        'suggested_locations' => ['مارع'],
     ]);
     $parent = $version->nodes()->create([
         'uuid' => (string) Str::uuid(),
@@ -175,6 +187,8 @@ it('exports json without database project identifiers', function () {
         'type' => 'position',
         'title' => 'العنصر الابن',
         'sort_order' => 1,
+        'display_column' => 'center',
+        'display_order' => 2,
     ]);
 
     $response = $this->actingAs($user)->get(route('admin.projects.structure.export', [$project, $version]));
@@ -182,6 +196,8 @@ it('exports json without database project identifiers', function () {
     $content = $response->streamedContent();
     expect($content)->toContain('"schema_version": "1.0"')
         ->and($content)->toContain('مشروع التصدير')
+        ->and($content)->toContain('"display_column": "center"')
+        ->and($content)->toContain('مارع')
         ->and($content)->not->toContain('"project_id"')
         ->and(strpos($content, '"key": "parent"'))->toBeLessThan(strpos($content, '"key": "child"'));
 
@@ -189,6 +205,8 @@ it('exports json without database project identifiers', function () {
         ->assertRedirect()->assertSessionHasNoErrors();
     $copy = $structure->versions()->where('version_number', 2)->firstOrFail();
     expect($copy->status)->toBe('draft')
+        ->and($copy->suggested_locations)->toBe(['مارع'])
         ->and($copy->nodes()->count())->toBe(2)
+        ->and($copy->nodes()->where('node_key', 'child')->firstOrFail()->display_column)->toBe('center')
         ->and($copy->nodes()->where('node_key', 'child')->firstOrFail()->parent?->node_key)->toBe('parent');
 });

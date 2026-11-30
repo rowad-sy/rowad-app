@@ -41,6 +41,23 @@
         .structure-chart-node__meta > span:first-child:not(.structure-chart-node__count) { display: none; }
         .structure-chart-node__count { color: var(--shape); font-size: 10pt; font-weight: 700; }
         .structure-chart-node__external { margin-top: 1mm; color: #805019; font-size: 7pt; }
+        .document-structure-chart { --document-orange:#f36b21; --document-blue:#176985; position:relative; direction:rtl; width:174mm; height:222mm; padding:0 5mm 13mm; background:#fff; color:#181818; }
+        .document-structure-chart__project { height:11mm; display:flex; align-items:center; justify-content:center; margin:0 4mm 3mm; background:var(--document-blue); color:#fff; font-size:11pt; font-weight:700; }
+        .document-structure-chart__leadership { display:flex; flex-direction:column; align-items:center; }
+        .document-structure-chart__top-node { position:relative; z-index:2; height:12mm; display:flex; align-items:center; justify-content:center; margin-bottom:3.5mm; border-radius:3mm; box-shadow:.6mm .8mm 1.2mm rgba(0,0,0,.3); font-size:13pt; font-weight:700; }
+        .document-structure-chart__top-node:not(:last-child)::after { content:''; position:absolute; top:100%; left:50%; width:.3mm; height:4mm; background:var(--document-orange); }
+        .document-structure-chart__top-node.is-manager { width:72%; background:var(--document-orange); color:#fff; }
+        .document-structure-chart__top-node.is-manager:nth-child(2) { width:58%; }
+        .document-structure-chart__top-node.is-officer { width:47%; height:11mm; justify-content:space-between; padding:0 6mm; border:.3mm solid #ffb568; background:#fff; font-size:11pt; }
+        .document-structure-chart__top-node.is-officer b { color:var(--document-orange); font-size:9pt; }
+        .document-structure-chart__columns { position:relative; display:grid; grid-template-columns:repeat(3,1fr); direction:rtl; gap:13mm; margin-top:2mm; padding-top:4mm; }
+        .document-structure-chart__columns::before { content:''; position:absolute; top:-6mm; right:11%; left:11%; height:10mm; border-top:.3mm solid var(--document-orange); border-right:.3mm solid var(--document-orange); border-left:.3mm solid var(--document-orange); }
+        .document-structure-chart__column { position:relative; z-index:1; display:flex; flex-direction:column; gap:2.5mm; direction:rtl; }
+        .document-structure-chart__column::before { content:''; position:absolute; top:-4mm; right:50%; height:4mm; border-right:.3mm solid var(--document-orange); }
+        .document-structure-chart__node { min-height:9mm; display:flex; align-items:center; justify-content:space-between; gap:2mm; padding:1mm 2.5mm; border:.3mm solid #ffad55; border-radius:2mm; background:#fff; box-shadow:.5mm .7mm 1mm rgba(0,0,0,.24); font-size:8.5pt; line-height:1.2; }
+        .document-structure-chart__node b { color:var(--document-orange); font-size:8pt; font-weight:400; white-space:nowrap; }
+        .document-structure-chart__note { padding:1mm 2mm; color:#176985; font-size:7pt; line-height:1.65; text-align:right; }
+        .document-structure-chart__locations { position:absolute; right:8mm; bottom:2mm; left:8mm; padding:1.5mm 3mm; background:#ef6c2d; color:#fff; font-size:7.5pt; text-align:center; }
         .page-number { position: absolute; right: 13mm; bottom: 6mm; left: 13mm; padding-top: 1.5mm; border-top: 1px solid var(--accent); color: var(--accent-strong); text-align: center; font-size: 8pt; }
         @media print {
             * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
@@ -51,6 +68,7 @@
     </style>
 </head>
 <body>
+    @php($hasDocumentLayout = $version->nodes->contains(fn ($node) => filled($node->display_column)))
     <div class="print-actions">
         <button class="btn btn-primary" type="button" onclick="window.print()"><i class="bi bi-file-earmark-pdf"></i> حفظ PDF / طباعة</button>
         <a class="btn btn-outline-secondary" href="{{ route('admin.projects.structure.show', [$project, 'version' => $version->id]) }}">رجوع</a>
@@ -74,13 +92,17 @@
             <span><strong>المراكز:</strong> {{ $version->centers->pluck('name')->join('، ') ?: 'غير محددة' }}</span>
         </div>
 
-        <div class="chart-title">هيكلية مشروع {{ $project->name }}</div>
-        @if ($printPage['ancestors']->isNotEmpty())
-            <div class="chart-ancestors">{{ $printPage['ancestors']->pluck('title')->join(' ← ') }}</div>
-        @endif
         <div class="print-chart-frame">
             <div class="structure-chart-canvas">
-                @include('admin.projects.structures._chart', ['nodes' => $printPage['nodes']])
+                @if ($hasDocumentLayout && $printLayout === 'single')
+                    @include('admin.projects.structures._document_chart')
+                @else
+                    <div class="chart-title">هيكلية مشروع {{ $project->name }}</div>
+                    @if ($printPage['ancestors']->isNotEmpty())
+                        <div class="chart-ancestors">{{ $printPage['ancestors']->pluck('title')->join(' ← ') }}</div>
+                    @endif
+                    @include('admin.projects.structures._chart', ['nodes' => $printPage['nodes']])
+                @endif
             </div>
         </div>
 

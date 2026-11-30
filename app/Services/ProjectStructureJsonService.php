@@ -36,6 +36,7 @@ class ProjectStructureJsonService
                 'version_number' => ((int) $structure->versions()->max('version_number')) + 1,
                 'status' => 'draft',
                 'change_notes' => $payload['structure']['notes'] ?? 'استيراد من JSON',
+                'suggested_locations' => $payload['suggested_locations'],
                 'created_by' => $userId,
             ]);
             $version->centers()->sync($centerIds);
@@ -56,6 +57,8 @@ class ProjectStructureJsonService
                     'title' => $node['title'],
                     'required_count' => $node['required_count'],
                     'sort_order' => $node['sort_order'],
+                    'display_column' => $node['display_column'],
+                    'display_order' => $node['display_order'],
                     'notes' => $node['notes'],
                     'external_entity' => $node['external_entity'],
                 ]);
@@ -89,7 +92,7 @@ class ProjectStructureJsonService
                 'description' => $version->structure->description,
                 'notes' => $version->change_notes,
             ],
-            'suggested_locations' => $version->centers->pluck('name')->values()->all(),
+            'suggested_locations' => $version->suggested_locations ?: $version->centers->pluck('name')->values()->all(),
             'nodes' => $orderedNodes->map(fn (ProjectStructureNode $node) => [
                 'key' => $node->node_key,
                 'parent_key' => $node->parent?->node_key,
@@ -97,6 +100,8 @@ class ProjectStructureJsonService
                 'title' => $node->title,
                 'required_count' => $node->required_count,
                 'sort_order' => $node->sort_order,
+                'display_column' => $node->display_column,
+                'display_order' => $node->display_order,
                 'notes' => $node->notes,
                 'external_entity' => $node->external_entity,
             ])->values()->all(),
@@ -122,6 +127,8 @@ class ProjectStructureJsonService
             'nodes.*.title' => ['required', 'string', 'max:255'],
             'nodes.*.required_count' => ['nullable', 'integer', 'min:0', 'max:100000'],
             'nodes.*.sort_order' => ['nullable', 'integer', 'min:1', 'max:100000'],
+            'nodes.*.display_column' => ['nullable', 'in:left,center,right'],
+            'nodes.*.display_order' => ['nullable', 'integer', 'min:1', 'max:100000'],
             'nodes.*.notes' => ['nullable', 'string', 'max:5000'],
             'nodes.*.external_entity' => ['nullable', 'string', 'max:255'],
         ]);
@@ -134,6 +141,8 @@ class ProjectStructureJsonService
                 'parent_key' => null,
                 'required_count' => null,
                 'sort_order' => $index + 1,
+                'display_column' => null,
+                'display_order' => null,
                 'notes' => null,
                 'external_entity' => null,
             ];

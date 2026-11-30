@@ -18,7 +18,7 @@ class ProjectStructureNode extends Model
 
     protected $fillable = [
         'uuid', 'version_id', 'parent_id', 'job_position_id', 'node_key', 'type',
-        'title', 'required_count', 'sort_order', 'notes', 'external_entity',
+        'title', 'required_count', 'sort_order', 'display_column', 'display_order', 'notes', 'external_entity',
     ];
 
     public function version(): BelongsTo

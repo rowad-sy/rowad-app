@@ -14,12 +14,12 @@ class ProjectStructureVersion extends Model
 
     protected $fillable = [
         'uuid', 'structure_id', 'version_number', 'status', 'effective_from',
-        'change_notes', 'created_by', 'published_by', 'published_at',
+        'change_notes', 'suggested_locations', 'created_by', 'published_by', 'published_at',
     ];
 
     protected function casts(): array
     {
-        return ['effective_from' => 'date', 'published_at' => 'datetime'];
+        return ['effective_from' => 'date', 'published_at' => 'datetime', 'suggested_locations' => 'array'];
     }
 
     public function structure(): BelongsTo
