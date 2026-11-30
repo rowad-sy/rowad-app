@@ -183,6 +183,60 @@ class ProjectStructureController extends Controller
         return back()->with('success', 'تم حذف العنصر والعناصر التابعة له.');
     }
 
+    public function updateLayout(Project $project, ProjectStructureVersion $version, Request $request)
+    {
+        $this->authorizeProject($project, 'edit');
+        $this->assertVersionProject($project, $version);
+        abort_unless($version->status === 'draft', 422, 'لا يمكن تعديل تخطيط إصدار منشور.');
+
+        $validated = $request->validate([
+            'zones' => ['required', 'array'],
+            'zones.leadership' => ['present', 'array', 'max:20'],
+            'zones.right' => ['present', 'array'],
+            'zones.center' => ['present', 'array'],
+            'zones.left' => ['present', 'array'],
+            'zones.unassigned' => ['present', 'array'],
+            'zones.*.*' => [
+                'integer',
+                Rule::exists('project_structure_nodes', 'id')->where('version_id', $version->id),
+            ],
+        ]);
+
+        $zones = collect($validated['zones']);
+        $ids = $zones->flatten()->map(fn ($id) => (int) $id);
+        if ($ids->duplicates()->isNotEmpty() || $ids->sort()->values()->all() !== $version->nodes()->pluck('id')->sort()->values()->all()) {
+            throw ValidationException::withMessages(['zones' => 'يجب توزيع كل عناصر الإصدار مرة واحدة دون تكرار.']);
+        }
+
+        DB::transaction(function () use ($version, $zones) {
+            foreach (['right', 'center', 'left'] as $column) {
+                foreach ($zones[$column] as $index => $id) {
+                    $version->nodes()->whereKey($id)->update([
+                        'display_column' => $column,
+                        'display_order' => $index + 1,
+                    ]);
+                }
+            }
+
+            foreach ($zones['unassigned'] as $id) {
+                $version->nodes()->whereKey($id)->update(['display_column' => null, 'display_order' => null]);
+            }
+
+            $previousId = null;
+            foreach ($zones['leadership'] as $index => $id) {
+                $version->nodes()->whereKey($id)->update([
+                    'parent_id' => $previousId,
+                    'sort_order' => $index + 1,
+                    'display_column' => null,
+                    'display_order' => null,
+                ]);
+                $previousId = (int) $id;
+            }
+        });
+
+        return response()->json(['message' => 'تم حفظ توزيع الهيكلية.']);
+    }
+
     public function updateCenters(Project $project, ProjectStructureVersion $version, Request $request)
     {
         $this->authorizeProject($project, 'edit');

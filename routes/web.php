@@ -218,6 +218,7 @@ Route::middleware(['auth', 'verified', 'active', 'password_changed'])->group(fun
             Route::post('import', [ProjectStructureController::class, 'import'])->name('import');
             Route::post('blank', [ProjectStructureController::class, 'createBlank'])->name('blank');
             Route::post('versions/{version}/nodes', [ProjectStructureController::class, 'saveNode'])->name('nodes.save');
+            Route::put('versions/{version}/layout', [ProjectStructureController::class, 'updateLayout'])->name('layout.update');
             Route::delete('versions/{version}/nodes/{node}', [ProjectStructureController::class, 'destroyNode'])->name('nodes.destroy');
             Route::put('versions/{version}/centers', [ProjectStructureController::class, 'updateCenters'])->name('centers.update');
             Route::post('versions/{version}/publish', [ProjectStructureController::class, 'publish'])->name('publish');

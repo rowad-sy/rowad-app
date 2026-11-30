@@ -77,6 +77,18 @@ it('imports a portable json structure into the project page and creates a draft'
     expect($team->display_column)->toBe('right')
         ->and($team->display_order)->toBe(1);
 
+    $this->actingAs($user)->putJson(route('admin.projects.structure.layout.update', [$project, $version]), [
+        'zones' => [
+            'leadership' => [$manager->id],
+            'right' => [],
+            'center' => [$team->id],
+            'left' => [],
+            'unassigned' => [],
+        ],
+    ])->assertOk()->assertJson(['message' => 'تم حفظ توزيع الهيكلية.']);
+    expect($team->fresh()->display_column)->toBe('center')
+        ->and($team->fresh()->display_order)->toBe(1);
+
     $this->actingAs($user)->get(route('admin.projects.structure.show', [$project, 'version' => $version->id]))
         ->assertOk()
         ->assertSee('الهيكلية التنظيمية لمشروع')
@@ -90,6 +102,8 @@ it('imports a portable json structure into the project page and creates a draft'
     $this->actingAs($user)->get(route('admin.projects.structure.edit', [$project, 'version' => $version->id]))
         ->assertOk()
         ->assertSee('استيراد إصدار جديد')
+        ->assertSee('المحرر المرئي')
+        ->assertSee('save-structure-layout', false)
         ->assertSee('js-add-structure-child', false)
         ->assertSee('بحث في العناصر');
 
@@ -107,6 +121,27 @@ it('imports a portable json structure into the project page and creates a draft'
         ->assertSee('مشروع المشروع الهدف')
         ->assertSee('document-structure-chart', false)
         ->assertSeeInOrder(['مدير المشروع', 'الفريق']);
+});
+
+it('rejects incomplete or duplicated visual layout payloads', function () {
+    $user = structureAdmin();
+    $project = Project::create(['name' => 'مشروع محرر مرئي']);
+    $structure = ProjectStructure::create([
+        'uuid' => (string) Str::uuid(), 'project_id' => $project->id,
+        'name' => 'هيكلية مرئية', 'created_by' => $user->id,
+    ]);
+    $version = $structure->versions()->create([
+        'uuid' => (string) Str::uuid(), 'version_number' => 1,
+        'status' => 'draft', 'created_by' => $user->id,
+    ]);
+    $node = $version->nodes()->create([
+        'uuid' => (string) Str::uuid(), 'node_key' => 'manager',
+        'type' => 'position', 'title' => 'مدير', 'sort_order' => 1,
+    ]);
+
+    $this->actingAs($user)->putJson(route('admin.projects.structure.layout.update', [$project, $version]), [
+        'zones' => ['leadership' => [$node->id], 'right' => [$node->id], 'center' => [], 'left' => [], 'unassigned' => []],
+    ])->assertUnprocessable()->assertJsonValidationErrors('zones');
 });
 
 it('rejects invalid parent ordering without leaving partial structure data', function () {

@@ -70,19 +70,31 @@
                         <div class="text-muted text-center py-5">لا تحتوي المسودة على عناصر بعد.</div>
                     @else
                         <ul class="nav nav-tabs structure-view-tabs mb-3" role="tablist">
+                            @if ($version->status === 'draft')
+                            <li class="nav-item" role="presentation">
+                                <button class="nav-link active" data-bs-toggle="tab" data-bs-target="#structure-designer-pane" type="button" role="tab" aria-controls="structure-designer-pane" aria-selected="true">
+                                    <i class="bi bi-arrows-move me-1"></i>المحرر المرئي
+                                </button>
+                            </li>
+                            @endif
                             <li class="nav-item" role="presentation">
                                 <button class="nav-link" data-bs-toggle="tab" data-bs-target="#structure-chart-pane" type="button" role="tab" aria-controls="structure-chart-pane" aria-selected="false">
                                     <i class="bi bi-diagram-3 me-1"></i>المخطط التنظيمي
                                 </button>
                             </li>
                             <li class="nav-item" role="presentation">
-                                <button class="nav-link active" data-bs-toggle="tab" data-bs-target="#structure-tree-pane" type="button" role="tab" aria-controls="structure-tree-pane" aria-selected="true">
+                                <button class="nav-link {{ $version->status !== 'draft' ? 'active' : '' }}" data-bs-toggle="tab" data-bs-target="#structure-tree-pane" type="button" role="tab" aria-controls="structure-tree-pane" aria-selected="{{ $version->status !== 'draft' ? 'true' : 'false' }}">
                                     <i class="bi bi-list-nested me-1"></i>إدارة الهيكلية
                                 </button>
                             </li>
                         </ul>
 
                         <div class="tab-content">
+                            @if ($version->status === 'draft')
+                            <div class="tab-pane fade show active" id="structure-designer-pane" role="tabpanel" tabindex="0">
+                                @include('admin.projects.structures._designer')
+                            </div>
+                            @endif
                             <div class="tab-pane fade" id="structure-chart-pane" role="tabpanel" tabindex="0">
                                 <div class="structure-chart-brand mb-3">
                                     <div>
@@ -106,7 +118,7 @@
                                     </div>
                                 </div>
                             </div>
-                            <div class="tab-pane fade show active" id="structure-tree-pane" role="tabpanel" tabindex="0">
+                            <div class="tab-pane fade {{ $version->status !== 'draft' ? 'show active' : '' }}" id="structure-tree-pane" role="tabpanel" tabindex="0">
                                 <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
                                     <p class="text-muted small mb-0">اختر تعديل العنصر أو أضف عنصراً تابعاً له مباشرة.</p>
                                     <input id="structure-node-search" class="form-control form-control-sm structure-node-search" placeholder="بحث في العناصر...">
@@ -268,9 +280,27 @@
 .structure-chart-node__meta { display: flex; justify-content: center; gap: .6rem; margin-top: .45rem; color: var(--bs-secondary-color); font-size: .78rem; }
 .structure-chart-node__count { color: #e97132; font-weight: 800; font-size: .9rem; }
 .structure-chart-node__external { margin-top: .4rem; font-size: .75rem; color: var(--bs-warning-text-emphasis); }
+.structure-designer { --designer-accent:#f36b21; }
+.structure-designer h3 { margin:0 0 .5rem; color:var(--bs-secondary-color); font-size:.8rem; font-weight:700; text-align:center; }
+.structure-designer__leadership { width:min(100%,440px); margin:0 auto 1.25rem; }
+.structure-designer__columns { display:grid; grid-template-columns:repeat(3,minmax(180px,1fr)); gap:1rem; direction:rtl; }
+.structure-designer__unassigned { margin-top:1.25rem; }
+.structure-dropzone { min-height:150px; display:flex; flex-direction:column; gap:.65rem; padding:.75rem; border:2px dashed #cbd1d8; border-radius:.75rem; background:rgba(var(--bs-secondary-rgb),.025); transition:.15s ease; }
+.structure-dropzone.is-leadership { min-height:80px; }
+.structure-dropzone.is-dragover { border-color:var(--designer-accent); background:rgba(243,107,33,.08); }
+.structure-dropzone__empty { display:none; margin:auto; color:var(--bs-secondary-color); font-size:.78rem; text-align:center; pointer-events:none; }
+.structure-dropzone:not(:has(.structure-designer-node)) .structure-dropzone__empty { display:block; }
+.structure-designer-node { display:flex; align-items:center; gap:.45rem; min-height:54px; padding:.55rem .65rem; border:1px solid #ffad55; border-radius:.65rem; background:var(--bs-body-bg); box-shadow:1px 2px 4px rgba(0,0,0,.12); cursor:grab; }
+.structure-designer-node.is-dragging { opacity:.4; }
+.structure-designer-node__handle { color:var(--designer-accent); font-size:1.15rem; cursor:grab; }
+.structure-designer-node strong,.structure-designer-node small { display:block; line-height:1.3; }
+.structure-designer-node strong { font-size:.84rem; }
+.structure-designer-node small { color:var(--bs-secondary-color); font-size:.7rem; }
+.structure-designer-node__zone { width:86px; font-size:.68rem; }
 @media (max-width: 767.98px) {
     .structure-chart-viewport { min-height: 340px; padding-inline: .5rem; }
     .structure-chart-node { width: 165px; }
+    .structure-designer__columns { grid-template-columns:1fr; }
 }
 @media print {
     body * { visibility: hidden !important; }
@@ -297,6 +327,84 @@ document.addEventListener('DOMContentLoaded', function () {
         document.getElementById('structure-zoom-in').addEventListener('click', () => { zoom = Math.min(1.5, zoom + .1); applyZoom(); });
         document.getElementById('structure-zoom-out').addEventListener('click', () => { zoom = Math.max(.5, zoom - .1); applyZoom(); });
         resetZoom.addEventListener('click', () => { zoom = 1; applyZoom(); });
+    }
+
+    const designer = document.getElementById('structure-designer');
+    if (designer) {
+        const zones = [...designer.querySelectorAll('.structure-dropzone')];
+        const cards = [...designer.querySelectorAll('.structure-designer-node')];
+        let dragged = null;
+        const syncSelectors = () => cards.forEach(card => {
+            card.querySelector('.structure-designer-node__zone').value = card.closest('.structure-dropzone').dataset.zone;
+        });
+        const insertAtPointer = (zone, card, clientY) => {
+            const siblings = [...zone.querySelectorAll('.structure-designer-node:not(.is-dragging)')];
+            const next = siblings.find(item => clientY < item.getBoundingClientRect().top + item.offsetHeight / 2);
+            zone.insertBefore(card, next || zone.querySelector('.structure-dropzone__empty'));
+        };
+        cards.forEach(card => {
+            card.addEventListener('dragstart', event => {
+                dragged = card;
+                card.classList.add('is-dragging');
+                event.dataTransfer.effectAllowed = 'move';
+                event.dataTransfer.setData('text/plain', card.dataset.nodeId);
+            });
+            card.addEventListener('dragend', () => {
+                card.classList.remove('is-dragging');
+                zones.forEach(zone => zone.classList.remove('is-dragover'));
+                dragged = null;
+                syncSelectors();
+            });
+            card.querySelector('.structure-designer-node__zone').addEventListener('change', function () {
+                const target = designer.querySelector(`[data-zone="${this.value}"]`);
+                target.insertBefore(card, target.querySelector('.structure-dropzone__empty'));
+                syncSelectors();
+            });
+        });
+        zones.forEach(zone => {
+            zone.addEventListener('dragover', event => {
+                event.preventDefault();
+                if (!dragged) return;
+                zone.classList.add('is-dragover');
+                insertAtPointer(zone, dragged, event.clientY);
+            });
+            zone.addEventListener('dragleave', event => {
+                if (!zone.contains(event.relatedTarget)) zone.classList.remove('is-dragover');
+            });
+            zone.addEventListener('drop', event => {
+                event.preventDefault();
+                zone.classList.remove('is-dragover');
+                if (dragged) insertAtPointer(zone, dragged, event.clientY);
+                syncSelectors();
+            });
+        });
+        syncSelectors();
+
+        document.getElementById('save-structure-layout').addEventListener('click', async function () {
+            const button = this;
+            const status = document.getElementById('layout-save-status');
+            const payload = {zones: {leadership: [], right: [], center: [], left: [], unassigned: []}};
+            zones.forEach(zone => payload.zones[zone.dataset.zone] = [...zone.querySelectorAll('.structure-designer-node')].map(card => Number(card.dataset.nodeId)));
+            button.disabled = true;
+            status.className = 'small text-muted';
+            status.textContent = 'جارٍ الحفظ...';
+            try {
+                const response = await fetch(designer.dataset.saveUrl, {
+                    method: 'PUT',
+                    headers: {'Content-Type': 'application/json', 'Accept': 'application/json', 'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]').content},
+                    body: JSON.stringify(payload),
+                });
+                const result = await response.json();
+                if (!response.ok) throw new Error(result.message || 'تعذر حفظ التوزيع.');
+                status.className = 'small text-success';
+                status.textContent = result.message;
+            } catch (error) {
+                status.className = 'small text-danger';
+                status.textContent = error.message;
+            } finally {
+                button.disabled = false;
+            }
+        });
     }
 
     const form = document.getElementById('structure-node-form');
