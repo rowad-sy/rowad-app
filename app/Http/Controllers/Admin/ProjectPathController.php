@@ -173,6 +173,7 @@ class ProjectPathController extends Controller
     public function tree(Request $request)
     {
         $query = ProjectPath::with(['projects' => fn ($q) => $q
+            ->with('structure')
             ->when($request->filled('status'), fn ($s) => $s->where('status', $request->status))
             ->ordered()])
             ->ordered();
@@ -182,7 +183,7 @@ class ProjectPathController extends Controller
         }
 
         $paths = $query->get();
-        $orphanProjects = Project::whereNull('path_id')->ordered()->get();
+        $orphanProjects = Project::with('structure')->whereNull('path_id')->ordered()->get();
         $statuses = Project::STATUSES;
         $statusCounts = Project::query()
             ->selectRaw('status, count(*) as total')

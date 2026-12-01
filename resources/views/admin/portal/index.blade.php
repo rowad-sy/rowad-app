@@ -61,27 +61,32 @@
                     <span>الملف التعريفي</span>
                 </a>
 
-                <a href="{{ route('admin.identities') }}" class="portal-btn" style="--angle:60deg; --n:1">
+                <a href="{{ route('admin.identities') }}" class="portal-btn" style="--angle:51.43deg; --n:1">
                     <span class="portal-btn-icon"><i class="bi bi-share-fill"></i></span>
                     <span>المعرفات الرئيسية</span>
                 </a>
 
-                <a href="{{ route('admin.events-calendar') }}" class="portal-btn" style="--angle:120deg; --n:2">
+                <a href="{{ route('admin.events-calendar') }}" class="portal-btn" style="--angle:102.86deg; --n:2">
                     <span class="portal-btn-icon"><i class="bi bi-calendar3"></i></span>
                     <span>الفعاليات</span>
                 </a>
 
-                <a href="{{ route('admin.paths.tree') }}" class="portal-btn" style="--angle:180deg; --n:3">
+                <a href="{{ route('admin.paths.tree') }}" class="portal-btn" style="--angle:154.29deg; --n:3">
                     <span class="portal-btn-icon"><i class="bi bi-diagram-3-fill"></i></span>
                     <span>المسارات والمشاريع</span>
                 </a>
 
-                <a href="https://statistics.alrowadngo.sy/?institution=rowad" target="_blank" rel="noopener" class="portal-btn" style="--angle:240deg; --n:4">
+                <a href="{{ route('admin.projects.structures.index') }}" class="portal-btn" style="--angle:205.71deg; --n:4">
+                    <span class="portal-btn-icon"><i class="bi bi-diagram-3"></i></span>
+                    <span>هيكليات المشاريع</span>
+                </a>
+
+                <a href="https://statistics.alrowadngo.sy/?institution=rowad" target="_blank" rel="noopener" class="portal-btn" style="--angle:257.14deg; --n:5">
                     <span class="portal-btn-icon"><i class="bi bi-bar-chart-line-fill"></i></span>
                     <span>الإحصائيات</span>
                 </a>
 
-                <a href="https://www.youtube.com/watch?v=JZVu3-uWXTA" target="_blank" rel="noopener" class="portal-btn" style="--angle:300deg; --n:5">
+                <a href="https://www.youtube.com/watch?v=JZVu3-uWXTA" target="_blank" rel="noopener" class="portal-btn" style="--angle:308.57deg; --n:6">
                     <span class="portal-btn-icon"><i class="bi bi-play-btn-fill"></i></span>
                     <span>البرومو</span>
                 </a>
