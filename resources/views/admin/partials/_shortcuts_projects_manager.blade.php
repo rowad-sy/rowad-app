@@ -4,6 +4,17 @@
 </div>
 
 <div class="row g-3 mb-4">
+    @canPermission('App\Models\Admin\Project', 'view')
+    <div class="col-xl-2 col-md-3 col-6">
+        <a href="{{ route('admin.projects.structures.index') }}" class="text-decoration-none">
+            <div class="table-container text-center p-3 h-100">
+                <i class="bi bi-diagram-3 fs-3 text-primary d-block mb-1"></i>
+                <div class="fw-bold">هيكليات المشاريع</div>
+            </div>
+        </a>
+    </div>
+    @endcanPermission
+
     @canPermission('App\Models\Admin\MovementPlan', 'create')
     <div class="col-xl-2 col-md-3 col-6">
         <a href="{{ route('admin.movement-plans.create') }}" class="text-decoration-none">

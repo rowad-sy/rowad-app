@@ -3,6 +3,7 @@
 use App\Exports\ProjectPathsExport;
 use App\Models\Admin\Project;
 use App\Models\Admin\ProjectPath;
+use App\Models\Admin\ProjectStructure;
 use App\Models\User;
 
 function pathsAdmin(): User
@@ -27,6 +28,30 @@ test('paths board renders one column per path with numbered projects and add-pro
     // ترقيم المشاريع داخل العمود + زر إضافة مشروع يربط بالمسار
     expect($html)->toContain('pc-list')
         ->and($html)->toContain(route('admin.projects.create', ['path' => $path->id]));
+});
+
+test('paths board shows the structure shortcut only beside projects that have a structure', function () {
+    $user = pathsAdmin();
+    $path = ProjectPath::create(['name' => 'التعليم', 'code' => 'EDU']);
+    $withStructure = Project::create(['name' => 'مشروع به هيكلية', 'path_id' => $path->id]);
+    Project::create(['name' => 'مشروع بلا هيكلية', 'path_id' => $path->id]);
+    ProjectStructure::create([
+        'uuid' => (string) \Illuminate\Support\Str::uuid(),
+        'project_id' => $withStructure->id,
+        'name' => 'هيكلية المشروع',
+        'created_by' => $user->id,
+    ]);
+
+    $response = $this->actingAs($user)->get(route('admin.paths.tree'))->assertOk();
+    $response->assertSee('aria-label="عرض هيكلية مشروع به هيكلية"', false)
+        ->assertDontSee('aria-label="عرض هيكلية مشروع بلا هيكلية"', false);
+});
+
+test('portal includes a seventh project structures shortcut', function () {
+    $response = $this->actingAs(pathsAdmin())->get(route('admin.portal'))->assertOk();
+    $response->assertSee('هيكليات المشاريع')
+        ->assertSee(route('admin.projects.structures.index'), false);
+    expect(substr_count($response->getContent(), 'class="portal-btn"'))->toBe(7);
 });
 
 test('project lists sort by path rank and then restart project order inside each path', function () {

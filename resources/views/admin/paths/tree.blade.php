@@ -83,16 +83,24 @@
                 <ol class="pc-list">
                     @forelse ($path->projects as $project)
                         <li>
-                            <a href="{{ route('admin.projects.overview', $project) }}" class="pc-item">
-                                <span class="pc-item-order">{{ $project->sort_order ?? $loop->iteration }}</span>
-                                <span class="pc-item-name">
-                                    {{ $project->name }}
-                                    @if ($project->code)
-                                        <span class="pc-item-code">{{ $project->code }}</span>
-                                    @endif
-                                </span>
-                                <span class="status-pill {{ $project->statusBadgeClass() }}">{{ $project->statusLabel() }}</span>
-                            </a>
+                            <div class="pc-project-row">
+                                <a href="{{ route('admin.projects.overview', $project) }}" class="pc-item flex-grow-1">
+                                    <span class="pc-item-order">{{ $project->sort_order ?? $loop->iteration }}</span>
+                                    <span class="pc-item-name">
+                                        {{ $project->name }}
+                                        @if ($project->code)
+                                            <span class="pc-item-code">{{ $project->code }}</span>
+                                        @endif
+                                    </span>
+                                    <span class="status-pill {{ $project->statusBadgeClass() }}">{{ $project->statusLabel() }}</span>
+                                </a>
+                                @if ($project->structure)
+                                    <a href="{{ route('admin.projects.structure.show', $project) }}" class="btn btn-sm btn-light border pc-structure-btn"
+                                       title="عرض هيكلية {{ $project->name }}" aria-label="عرض هيكلية {{ $project->name }}">
+                                        <i class="bi bi-diagram-3" aria-hidden="true"></i>
+                                    </a>
+                                @endif
+                            </div>
                         </li>
                     @empty
                         <li class="pc-empty">لا توجد مشاريع في هذا المسار.</li>
@@ -166,15 +174,23 @@
                 <ol class="pc-list">
                     @foreach ($orphanProjects as $project)
                         <li>
-                            <a href="{{ route('admin.projects.overview', $project) }}" class="pc-item">
-                                <span class="pc-item-name">
-                                    {{ $project->name }}
-                                    @if ($project->code)
-                                        <span class="pc-item-code">{{ $project->code }}</span>
-                                    @endif
-                                </span>
-                                <span class="status-pill {{ $project->statusBadgeClass() }}">{{ $project->statusLabel() }}</span>
-                            </a>
+                            <div class="pc-project-row">
+                                <a href="{{ route('admin.projects.overview', $project) }}" class="pc-item flex-grow-1">
+                                    <span class="pc-item-name">
+                                        {{ $project->name }}
+                                        @if ($project->code)
+                                            <span class="pc-item-code">{{ $project->code }}</span>
+                                        @endif
+                                    </span>
+                                    <span class="status-pill {{ $project->statusBadgeClass() }}">{{ $project->statusLabel() }}</span>
+                                </a>
+                                @if ($project->structure)
+                                    <a href="{{ route('admin.projects.structure.show', $project) }}" class="btn btn-sm btn-light border pc-structure-btn"
+                                       title="عرض هيكلية {{ $project->name }}" aria-label="عرض هيكلية {{ $project->name }}">
+                                        <i class="bi bi-diagram-3" aria-hidden="true"></i>
+                                    </a>
+                                @endif
+                            </div>
                         </li>
                     @endforeach
                 </ol>

@@ -1,0 +1,53 @@
+{
+  "version": 1,
+  "areas": [
+    {
+      "id": "project-structures",
+      "description": "Versioned project organization structures and portable JSON import/export",
+      "code": [
+        "app/**/*ProjectStructure*",
+        "database/migrations/**/*project_structure*",
+        "resources/views/admin/projects/structures/**",
+        "project-files/**/هيكلية المشاريع/json/**",
+        "tests/**/*ProjectStructure*"
+      ],
+      "docs": ["docs/project-structures.md"]
+    },
+    {
+      "id": "backend",
+      "description": "Application services, models, HTTP, Livewire, and routes",
+      "code": ["app/**", "routes/**"],
+      "docs": []
+    },
+    {
+      "id": "permissions",
+      "description": "Roles, permissions, authorization, and identities",
+      "code": ["app/**/*Permission*", "app/**/*Role*", "app/**/Policies/**", "resources/views/**/*permission*", "resources/views/**/*role*"],
+      "docs": ["docs/permission-v2-study.md", "docs/permission-guide.html"]
+    },
+    {
+      "id": "ui",
+      "description": "Views, styles, and browser-side behavior",
+      "code": ["resources/views/**", "resources/css/**", "resources/js/**", "public/**"],
+      "docs": []
+    },
+    {
+      "id": "database",
+      "description": "Migrations, seeders, factories, and schema",
+      "code": ["database/**"],
+      "docs": []
+    },
+    {
+      "id": "localization",
+      "description": "User-facing translations",
+      "code": ["lang/**"],
+      "docs": []
+    },
+    {
+      "id": "infrastructure",
+      "description": "Build, runtime configuration, automation, and dependencies",
+      "code": ["config/**", "bootstrap/**", "scripts/**", ".github/**", "composer.json", "composer.lock", "package.json", "package-lock.json", "vite.config.js", "phpunit.xml", ".env.example"],
+      "docs": []
+    }
+  ]
+}
