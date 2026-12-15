@@ -37,6 +37,7 @@ class ProjectStructureJsonService
                 'status' => 'draft',
                 'change_notes' => $payload['structure']['notes'] ?? 'استيراد من JSON',
                 'suggested_locations' => $payload['suggested_locations'],
+                'design_config' => $payload['design_config'],
                 'created_by' => $userId,
             ]);
             $version->centers()->sync($centerIds);
@@ -59,6 +60,7 @@ class ProjectStructureJsonService
                     'sort_order' => $node['sort_order'],
                     'display_column' => $node['display_column'],
                     'display_order' => $node['display_order'],
+                    'visual_config' => $node['visual_config'],
                     'notes' => $node['notes'],
                     'external_entity' => $node['external_entity'],
                 ]);
@@ -93,6 +95,7 @@ class ProjectStructureJsonService
                 'notes' => $version->change_notes,
             ],
             'suggested_locations' => $version->suggested_locations ?: $version->centers->pluck('name')->values()->all(),
+            'design_config' => $version->design_config,
             'nodes' => $orderedNodes->map(fn (ProjectStructureNode $node) => [
                 'key' => $node->node_key,
                 'parent_key' => $node->parent?->node_key,
@@ -102,6 +105,7 @@ class ProjectStructureJsonService
                 'sort_order' => $node->sort_order,
                 'display_column' => $node->display_column,
                 'display_order' => $node->display_order,
+                'visual_config' => $node->visual_config,
                 'notes' => $node->notes,
                 'external_entity' => $node->external_entity,
             ])->values()->all(),
@@ -120,6 +124,12 @@ class ProjectStructureJsonService
             'structure.notes' => ['nullable', 'string', 'max:5000'],
             'suggested_locations' => ['nullable', 'array', 'max:100'],
             'suggested_locations.*' => ['string', 'max:255'],
+            'design_config' => ['nullable', 'array'],
+            'design_config.primary_color' => ['nullable', 'regex:/^#[0-9A-Fa-f]{6}$/'],
+            'design_config.secondary_color' => ['nullable', 'regex:/^#[0-9A-Fa-f]{6}$/'],
+            'design_config.font_family' => ['nullable', 'in:Tajawal,Sakkal Majalla,Arial'],
+            'design_config.column_layout' => ['nullable', 'in:equal,center-wide,sides-wide'],
+            'design_config.card_spacing' => ['nullable', 'integer', 'min:4', 'max:30'],
             'nodes' => ['present', 'array', 'max:500'],
             'nodes.*.key' => ['required', 'string', 'max:100', 'distinct'],
             'nodes.*.parent_key' => ['nullable', 'string', 'max:100'],
@@ -129,6 +139,14 @@ class ProjectStructureJsonService
             'nodes.*.sort_order' => ['nullable', 'integer', 'min:1', 'max:100000'],
             'nodes.*.display_column' => ['nullable', 'in:left,center,right'],
             'nodes.*.display_order' => ['nullable', 'integer', 'min:1', 'max:100000'],
+            'nodes.*.visual_config' => ['nullable', 'array'],
+            'nodes.*.visual_config.background_color' => ['nullable', 'regex:/^#[0-9A-Fa-f]{6}$/'],
+            'nodes.*.visual_config.text_color' => ['nullable', 'regex:/^#[0-9A-Fa-f]{6}$/'],
+            'nodes.*.visual_config.border_color' => ['nullable', 'regex:/^#[0-9A-Fa-f]{6}$/'],
+            'nodes.*.visual_config.font_size' => ['nullable', 'integer', 'min:8', 'max:24'],
+            'nodes.*.visual_config.font_weight' => ['nullable', 'in:400,500,700'],
+            'nodes.*.visual_config.border_radius' => ['nullable', 'integer', 'min:0', 'max:24'],
+            'nodes.*.visual_config.width_percent' => ['nullable', 'integer', 'min:50', 'max:100'],
             'nodes.*.notes' => ['nullable', 'string', 'max:5000'],
             'nodes.*.external_entity' => ['nullable', 'string', 'max:255'],
         ]);
@@ -143,6 +161,7 @@ class ProjectStructureJsonService
                 'sort_order' => $index + 1,
                 'display_column' => null,
                 'display_order' => null,
+                'visual_config' => null,
                 'notes' => null,
                 'external_entity' => null,
             ];
@@ -162,6 +181,7 @@ class ProjectStructureJsonService
 
         $payload['structure'] += ['description' => null, 'notes' => null, 'source_project_name' => null];
         $payload['suggested_locations'] ??= [];
+        $payload['design_config'] ??= null;
 
         return $payload;
     }

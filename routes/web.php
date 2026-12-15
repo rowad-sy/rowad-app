@@ -220,6 +220,8 @@ Route::middleware(['auth', 'verified', 'active', 'password_changed'])->group(fun
             Route::post('versions/{version}/nodes', [ProjectStructureController::class, 'saveNode'])->name('nodes.save');
             Route::put('versions/{version}/layout', [ProjectStructureController::class, 'updateLayout'])->name('layout.update');
             Route::delete('versions/{version}/nodes/{node}', [ProjectStructureController::class, 'destroyNode'])->name('nodes.destroy');
+            Route::delete('versions/{version}', [ProjectStructureController::class, 'destroyVersion'])->name('versions.destroy');
+            Route::delete('/', [ProjectStructureController::class, 'destroy'])->name('destroy');
             Route::put('versions/{version}/centers', [ProjectStructureController::class, 'updateCenters'])->name('centers.update');
             Route::post('versions/{version}/publish', [ProjectStructureController::class, 'publish'])->name('publish');
             Route::post('versions/{version}/clone', [ProjectStructureController::class, 'cloneVersion'])->name('clone');

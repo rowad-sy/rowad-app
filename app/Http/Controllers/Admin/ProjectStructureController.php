@@ -6,8 +6,10 @@ use App\Helpers\PermissionHelper;
 use App\Http\Controllers\Controller;
 use App\Models\Admin\Hr\JobPosition;
 use App\Models\Admin\Project;
+use App\Models\Admin\ProjectStructure;
 use App\Models\Admin\ProjectStructureNode;
 use App\Models\Admin\ProjectStructureVersion;
+use App\Services\OrgBuilderStructureAdapter;
 use App\Services\ProjectStructureJsonService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -18,10 +20,12 @@ use JsonException;
 
 class ProjectStructureController extends Controller
 {
-    public function __construct(private readonly ProjectStructureJsonService $json)
-    {
-        $this->middleware('permission:App\Models\Admin\Project,view')->only(['index', 'show', 'export', 'print']);
-        $this->middleware('permission:App\Models\Admin\Project,edit')->except(['index', 'show', 'export', 'print']);
+    public function __construct(
+        private readonly ProjectStructureJsonService $json,
+        private readonly OrgBuilderStructureAdapter $orgBuilder,
+    ) {
+        // Routes are already inside the authenticated admin area. Structure viewing is
+        // intentionally available to every signed-in user; mutations are checked below.
     }
 
     public function index(Request $request)
@@ -30,26 +34,41 @@ class ProjectStructureController extends Controller
             ->with(['path', 'structure.versions.centers', 'structure.versions.nodes'])
             ->when($request->filled('search'), fn ($query) => $query->where('projects.name', 'like', '%'.$request->string('search').'%'))
             ->get()
-            ->filter(fn (Project $project) => PermissionHelper::can(auth()->user(), Project::class, 'view', $project->id, null, $project->id))
             ->when($request->structure === 'with', fn ($items) => $items->filter->structure)
             ->when($request->structure === 'without', fn ($items) => $items->reject->structure)
+            ->when($request->structure === 'draft', fn ($items) => $items->filter(fn (Project $project) => $project->structure?->versions->contains('status', 'draft')))
+            ->when($request->structure === 'published', fn ($items) => $items->filter(fn (Project $project) => $project->structure?->versions->contains('status', 'published')))
             ->sortBy(fn (Project $project) => [$project->path?->sort_order ?? PHP_INT_MAX, $project->sort_order ?? PHP_INT_MAX, $project->name])
             ->values();
 
-        return view('admin.projects.structures.index', compact('projects'));
+        $allProjects = Project::query()->with('structure.versions')->get();
+        $summary = [
+            'total' => $allProjects->count(),
+            'with' => $allProjects->filter->structure->count(),
+            'published' => $allProjects->filter(fn (Project $project) => $project->structure?->versions->contains('status', 'published'))->count(),
+            'draft' => $allProjects->filter(fn (Project $project) => $project->structure?->versions->contains('status', 'draft'))->count(),
+            'without' => $allProjects->reject->structure->count(),
+        ];
+
+        return view('admin.projects.structures.index', compact('projects', 'summary'));
     }
 
     public function show(Project $project, Request $request)
     {
-        $this->authorizeProject($project, 'view');
         $project->load(['centers', 'structure.versions.centers']);
         $structure = $project->structure;
         $version = null;
+        $canManage = $this->canManageStructure($project);
 
         if ($structure) {
-            $version = $request->filled('version')
-                ? $structure->versions()->findOrFail($request->integer('version'))
-                : ($structure->versions()->where('status', 'draft')->first() ?? $structure->publishedVersion() ?? $structure->latestVersion());
+            if ($request->filled('version')) {
+                $version = $structure->versions()->findOrFail($request->integer('version'));
+                abort_unless($version->status === 'published' || $canManage, 403);
+            } else {
+                $version = $canManage
+                    ? ($structure->versions()->where('status', 'draft')->first() ?? $structure->publishedVersion() ?? $structure->latestVersion())
+                    : $structure->publishedVersion();
+            }
             $version?->load(['centers', 'nodes.children', 'rootNodes']);
         }
 
@@ -59,12 +78,13 @@ class ProjectStructureController extends Controller
             'version' => $version,
             'nodeTypes' => ProjectStructureNode::TYPES,
             'jobPositions' => JobPosition::orderBy('title_ar')->get(),
+            'canManageStructure' => $canManage,
         ]);
     }
 
     public function edit(Project $project, Request $request)
     {
-        $this->authorizeProject($project, 'edit');
+        abort_unless($this->canManageStructure($project), 403);
         $project->load(['centers', 'structure.versions.centers']);
         $structure = $project->structure;
         $version = null;
@@ -82,12 +102,15 @@ class ProjectStructureController extends Controller
             'version' => $version,
             'nodeTypes' => ProjectStructureNode::TYPES,
             'jobPositions' => JobPosition::orderBy('title_ar')->get(),
+            'canCreateStructure' => $this->canStructure($project, 'create'),
+            'canEditStructure' => $this->canStructure($project, 'edit'),
+            'canDeleteStructure' => $this->canStructure($project, 'delete'),
         ]);
     }
 
     public function import(Project $project, Request $request)
     {
-        $this->authorizeProject($project, 'edit');
+        $this->authorizeStructure($project, 'create');
         $validated = $request->validate([
             'structure_file' => ['required', 'file', 'mimes:json,txt', 'max:2048'],
             'centers' => ['nullable', 'array'],
@@ -102,15 +125,23 @@ class ProjectStructureController extends Controller
         if (! is_array($payload)) {
             throw ValidationException::withMessages(['structure_file' => 'يجب أن يحتوي الملف على كائن JSON.']);
         }
+        $warnings = [];
+        if ($this->orgBuilder->supports($payload)) {
+            $converted = $this->orgBuilder->convert($payload);
+            $payload = $converted['payload'];
+            $warnings = $converted['warnings'];
+        }
         $version = $this->json->import($project, $payload, $validated['centers'] ?? [], auth()->id());
 
-        return redirect()->route('admin.projects.structure.edit', [$project, 'version' => $version->id])
+        $redirect = redirect()->route('admin.projects.structure.edit', [$project, 'version' => $version->id])
             ->with('success', 'تم استيراد الهيكلية كمسودة جديدة. راجعها ثم انشرها.');
+
+        return $warnings ? $redirect->with('warning', implode(' ', $warnings)) : $redirect;
     }
 
     public function createBlank(Project $project, Request $request)
     {
-        $this->authorizeProject($project, 'edit');
+        $this->authorizeStructure($project, 'create');
         $validated = $request->validate([
             'name' => ['required', 'string', 'max:255'],
             'centers' => ['nullable', 'array'],
@@ -130,9 +161,10 @@ class ProjectStructureController extends Controller
 
     public function saveNode(Project $project, ProjectStructureVersion $version, Request $request)
     {
-        $this->authorizeProject($project, 'edit');
+        $this->authorizeStructure($project, 'edit');
         $this->assertVersionProject($project, $version);
         abort_unless($version->status === 'draft', 422, 'لا يمكن تعديل إصدار منشور.');
+        $this->assertDraftIsCurrent($version, $request->input('version_updated_at'));
 
         $validated = $request->validate([
             'node_id' => ['nullable', Rule::exists('project_structure_nodes', 'id')->where('version_id', $version->id)],
@@ -170,24 +202,71 @@ class ProjectStructureController extends Controller
             'external_entity' => $validated['external_entity'] ?? null,
         ])->save();
 
+        $version->touch();
+
+        if ($request->expectsJson()) {
+            return response()->json([
+                'message' => $validated['node_id'] ?? null ? 'تم تحديث العنصر.' : 'تمت إضافة العنصر.',
+                'node' => $node->fresh()->only(['id', 'parent_id', 'type', 'title', 'required_count', 'sort_order', 'notes', 'external_entity']),
+                'version_updated_at' => $version->fresh()->updated_at->toJSON(),
+            ]);
+        }
+
         return back()->with('success', $validated['node_id'] ?? null ? 'تم تحديث العنصر.' : 'تمت إضافة العنصر.');
     }
 
     public function destroyNode(Project $project, ProjectStructureVersion $version, ProjectStructureNode $node)
     {
-        $this->authorizeProject($project, 'edit');
+        $this->authorizeStructure($project, 'delete');
         $this->assertVersionProject($project, $version);
         abort_unless($node->version_id === $version->id && $version->status === 'draft', 404);
         $node->delete();
+        $version->touch();
 
         return back()->with('success', 'تم حذف العنصر والعناصر التابعة له.');
     }
 
+    public function destroyVersion(Project $project, ProjectStructureVersion $version)
+    {
+        $this->authorizeStructure($project, 'delete');
+        $this->assertVersionProject($project, $version);
+        abort_if($version->status === 'published', 422, 'لا يمكن حذف الإصدار المنشور منفرداً. أنشئ إصداراً بديلاً وانشره أولاً، أو احذف الهيكلية كاملة.');
+
+        $structure = $version->structure;
+        DB::transaction(function () use ($structure, $version) {
+            $version->delete();
+            if (! $structure->versions()->exists()) {
+                $structure->delete();
+            }
+        });
+
+        return redirect()->route('admin.projects.structure.edit', $project)
+            ->with('success', 'تم حذف الإصدار المحدد وجميع عناصره.');
+    }
+
+    public function destroy(Project $project, Request $request)
+    {
+        $this->authorizeStructure($project, 'delete');
+        $structure = $project->structure()->firstOrFail();
+        $request->validate([
+            'structure_name' => ['required', 'string', Rule::in([$structure->name])],
+        ], [
+            'structure_name.required' => 'اكتب اسم الهيكلية لتأكيد الحذف.',
+            'structure_name.in' => 'اسم الهيكلية المكتوب غير مطابق.',
+        ]);
+
+        $structure->delete();
+
+        return redirect()->route('admin.projects.structures.index')
+            ->with('success', 'تم حذف الهيكلية وجميع إصداراتها وعناصرها نهائياً.');
+    }
+
     public function updateLayout(Project $project, ProjectStructureVersion $version, Request $request)
     {
-        $this->authorizeProject($project, 'edit');
+        $this->authorizeStructure($project, 'edit');
         $this->assertVersionProject($project, $version);
         abort_unless($version->status === 'draft', 422, 'لا يمكن تعديل تخطيط إصدار منشور.');
+        $this->assertDraftIsCurrent($version, $request->input('version_updated_at'));
 
         $validated = $request->validate([
             'zones' => ['required', 'array'],
@@ -200,6 +279,21 @@ class ProjectStructureController extends Controller
                 'integer',
                 Rule::exists('project_structure_nodes', 'id')->where('version_id', $version->id),
             ],
+            'design_config' => ['nullable', 'array'],
+            'design_config.primary_color' => ['required_with:design_config', 'regex:/^#[0-9A-Fa-f]{6}$/'],
+            'design_config.secondary_color' => ['required_with:design_config', 'regex:/^#[0-9A-Fa-f]{6}$/'],
+            'design_config.font_family' => ['required_with:design_config', Rule::in(['Tajawal', 'Sakkal Majalla', 'Arial'])],
+            'design_config.column_layout' => ['required_with:design_config', Rule::in(['equal', 'center-wide', 'sides-wide'])],
+            'design_config.card_spacing' => ['required_with:design_config', 'integer', 'min:4', 'max:30'],
+            'node_styles' => ['nullable', 'array'],
+            'node_styles.*' => ['array'],
+            'node_styles.*.background_color' => ['required', 'regex:/^#[0-9A-Fa-f]{6}$/'],
+            'node_styles.*.text_color' => ['required', 'regex:/^#[0-9A-Fa-f]{6}$/'],
+            'node_styles.*.border_color' => ['required', 'regex:/^#[0-9A-Fa-f]{6}$/'],
+            'node_styles.*.font_size' => ['required', 'integer', 'min:8', 'max:24'],
+            'node_styles.*.font_weight' => ['required', Rule::in([400, 500, 700])],
+            'node_styles.*.border_radius' => ['required', 'integer', 'min:0', 'max:24'],
+            'node_styles.*.width_percent' => ['required', 'integer', 'min:50', 'max:100'],
         ]);
 
         $zones = collect($validated['zones']);
@@ -208,7 +302,13 @@ class ProjectStructureController extends Controller
             throw ValidationException::withMessages(['zones' => 'يجب توزيع كل عناصر الإصدار مرة واحدة دون تكرار.']);
         }
 
-        DB::transaction(function () use ($version, $zones) {
+        $nodeStyles = collect($validated['node_styles'] ?? []);
+        $invalidStyleIds = $nodeStyles->keys()->map(fn ($id) => (int) $id)->diff($version->nodes()->pluck('id'));
+        if ($invalidStyleIds->isNotEmpty()) {
+            throw ValidationException::withMessages(['node_styles' => 'تتضمن إعدادات التصميم عناصر لا تنتمي إلى هذا الإصدار.']);
+        }
+
+        DB::transaction(function () use ($version, $zones, $validated, $nodeStyles) {
             foreach (['right', 'center', 'left'] as $column) {
                 foreach ($zones[$column] as $index => $id) {
                     $version->nodes()->whereKey($id)->update([
@@ -222,6 +322,13 @@ class ProjectStructureController extends Controller
                 $version->nodes()->whereKey($id)->update(['display_column' => null, 'display_order' => null]);
             }
 
+            foreach ($nodeStyles as $id => $style) {
+                $version->nodes()->whereKey((int) $id)->update(['visual_config' => $style]);
+            }
+            if (isset($validated['design_config'])) {
+                $version->design_config = $validated['design_config'];
+            }
+
             $previousId = null;
             foreach ($zones['leadership'] as $index => $id) {
                 $version->nodes()->whereKey($id)->update([
@@ -232,14 +339,18 @@ class ProjectStructureController extends Controller
                 ]);
                 $previousId = (int) $id;
             }
+            $version->touch();
         });
 
-        return response()->json(['message' => 'تم حفظ توزيع الهيكلية.']);
+        return response()->json([
+            'message' => 'تم حفظ توزيع الهيكلية.',
+            'version_updated_at' => $version->fresh()->updated_at->toJSON(),
+        ]);
     }
 
     public function updateCenters(Project $project, ProjectStructureVersion $version, Request $request)
     {
-        $this->authorizeProject($project, 'edit');
+        $this->authorizeStructure($project, 'edit');
         $this->assertVersionProject($project, $version);
         abort_unless($version->status === 'draft', 422);
         $validated = $request->validate([
@@ -247,13 +358,14 @@ class ProjectStructureController extends Controller
             'centers.*' => [Rule::exists('center_project', 'center_id')->where('project_id', $project->id)],
         ]);
         $version->centers()->sync($validated['centers'] ?? []);
+        $version->touch();
 
         return back()->with('success', 'تم تحديث مراكز هذا الإصدار.');
     }
 
     public function publish(Project $project, ProjectStructureVersion $version, Request $request)
     {
-        $this->authorizeProject($project, 'edit');
+        $this->authorizeStructure($project, 'edit');
         $this->assertVersionProject($project, $version);
         abort_unless($version->status === 'draft', 422);
         $validated = $request->validate(['effective_from' => ['nullable', 'date']]);
@@ -273,7 +385,7 @@ class ProjectStructureController extends Controller
 
     public function cloneVersion(Project $project, ProjectStructureVersion $version)
     {
-        $this->authorizeProject($project, 'edit');
+        $this->authorizeStructure($project, 'create');
         $this->assertVersionProject($project, $version);
 
         $payload = $this->json->export($version);
@@ -291,8 +403,8 @@ class ProjectStructureController extends Controller
 
     public function export(Project $project, ProjectStructureVersion $version)
     {
-        $this->authorizeProject($project, 'view');
         $this->assertVersionProject($project, $version);
+        $this->authorizeVersionView($project, $version);
         $name = Str::slug($project->name) ?: 'project-structure';
 
         return response()->streamDownload(function () use ($version) {
@@ -302,8 +414,8 @@ class ProjectStructureController extends Controller
 
     public function print(Project $project, ProjectStructureVersion $version, Request $request)
     {
-        $this->authorizeProject($project, 'view');
         $this->assertVersionProject($project, $version);
+        $this->authorizeVersionView($project, $version);
         $version->load(['centers', 'nodes.children', 'rootNodes']);
 
         $printPages = [['nodes' => $version->rootNodes, 'ancestors' => collect()]];
@@ -344,11 +456,36 @@ class ProjectStructureController extends Controller
         abort_unless((int) $version->structure()->value('project_id') === $project->id, 404);
     }
 
-    private function authorizeProject(Project $project, string $action): void
+    private function canStructure(Project $project, string $action): bool
     {
+        return PermissionHelper::can(auth()->user(), ProjectStructure::class, $action, null, null, $project->id);
+    }
+
+    private function canManageStructure(Project $project): bool
+    {
+        return collect(['create', 'edit', 'delete'])->contains(fn (string $action) => $this->canStructure($project, $action));
+    }
+
+    private function authorizeStructure(Project $project, string $action): void
+    {
+        abort_unless($this->canStructure($project, $action), 403);
+    }
+
+    private function authorizeVersionView(Project $project, ProjectStructureVersion $version): void
+    {
+        abort_unless($version->status === 'published' || $this->canManageStructure($project), 403);
+    }
+
+    private function assertDraftIsCurrent(ProjectStructureVersion $version, ?string $clientUpdatedAt): void
+    {
+        if (! $clientUpdatedAt) {
+            return;
+        }
+
         abort_unless(
-            PermissionHelper::can(auth()->user(), Project::class, $action, $project->id, null, $project->id),
-            403
+            hash_equals($version->fresh()->updated_at->toJSON(), $clientUpdatedAt),
+            409,
+            'تم تعديل المسودة في جلسة أخرى. حدّث الصفحة قبل متابعة التعديل حتى لا تفقد التغييرات.'
         );
     }
 

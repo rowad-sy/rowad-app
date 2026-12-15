@@ -170,7 +170,10 @@
                 </div>
 
                 @foreach ($models as $model => $label)
-                    @php $modelKey = $modelKeys[$model] ?? null; @endphp
+                    @php
+                        $modelKey = $modelKeys[$model] ?? null;
+                        $publicAuthenticatedView = $model === \App\Models\Admin\ProjectStructure::class;
+                    @endphp
                     @if ($modelKey !== null)
                         <div class="model-row" data-cat="{{ $catIndex }}" data-model-key="{{ $modelKey }}"
                              data-search="{{ $label }} {{ class_basename($model) }} {{ $model }}">
@@ -180,6 +183,13 @@
                             </div>
                             <div class="model-flags">
                                 @foreach ($flags as $flag => $flagLabel)
+                                    @if ($publicAuthenticatedView && $flag === 'can_view')
+                                        <div class="flag-pill f-can_view on" title="العرض متاح تلقائياً لكل مستخدم مسجل الدخول">
+                                            <i class="bi bi-people-fill" aria-hidden="true"></i>
+                                            <span>عرض للجميع</span>
+                                        </div>
+                                        @continue
+                                    @endif
                                     <div class="flag-pill f-{{ $flag }} {{ ($prePerms[$modelKey][$flag] ?? false) ? 'on' : '' }}">
                                         <input type="checkbox" class="form-check-input"
                                                id="perm_{{ $modelKey }}_{{ $flag }}"

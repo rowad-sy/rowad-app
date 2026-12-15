@@ -19,7 +19,7 @@ class DashboardController extends Controller
         $data = [
             'centersCount' => PermissionHelper::can($user, 'App\Models\Admin\Center', 'view') ? Center::count() : null,
             'projectsCount' => PermissionHelper::can($user, 'App\Models\Admin\Project', 'view') ? Project::count() : null,
-            'projectStructuresCount' => PermissionHelper::can($user, 'App\Models\Admin\Project', 'view') ? ProjectStructure::count() : null,
+            'projectStructuresCount' => ProjectStructure::count(),
             'usersCount' => PermissionHelper::can($user, 'App\Models\User', 'view') ? User::count() : null,
             'groupsCount' => PermissionHelper::can($user, 'App\Models\Admin\Group', 'view') ? Group::count() : null,
         ];

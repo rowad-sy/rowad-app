@@ -15,7 +15,7 @@
                     </div>
                     @if ($treeNode->notes)<div class="small mt-1">{{ $treeNode->notes }}</div>@endif
                 </div>
-                @if ($version->status === 'draft')
+                @if ($version->status === 'draft' && ($canEditStructure || $canDeleteStructure))
                     @php
                         $nodeEditorData = [
                             'id' => $treeNode->id,
@@ -29,6 +29,7 @@
                         ];
                     @endphp
                     <div class="d-flex gap-1">
+                        @if ($canEditStructure)
                         <button type="button" class="btn btn-sm btn-outline-primary js-add-structure-child"
                                 data-parent-id="{{ $treeNode->id }}" data-parent-title="{{ $treeNode->title }}" title="إضافة عنصر تابع">
                             <i class="bi bi-plus-lg"></i>
@@ -37,11 +38,14 @@
                                 data-node='@json($nodeEditorData)'>
                             <i class="bi bi-pencil"></i>
                         </button>
+                        @endif
+                        @if ($canDeleteStructure)
                         <form method="POST" action="{{ route('admin.projects.structure.nodes.destroy', [$project, $version, $treeNode]) }}"
                               onsubmit="return confirm('سيتم حذف العنصر وكل العناصر التابعة له. هل تريد المتابعة؟')">
                             @csrf @method('DELETE')
                             <button class="btn btn-sm btn-outline-danger" type="submit"><i class="bi bi-trash"></i></button>
                         </form>
+                        @endif
                     </div>
                 @endif
             </div>

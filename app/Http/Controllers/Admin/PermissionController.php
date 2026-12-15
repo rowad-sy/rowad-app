@@ -8,6 +8,7 @@ use App\Models\Admin\Cohort;
 use App\Models\Admin\Group;
 use App\Models\Admin\Permission;
 use App\Models\Admin\Project;
+use App\Models\Admin\ProjectStructure;
 use App\Models\User;
 use App\Support\PermissionModelCatalog;
 use Illuminate\Database\Eloquent\Builder;
@@ -426,6 +427,9 @@ class PermissionController extends Controller
             $flags = [];
             foreach ($columns as $flag) {
                 $flags[$flag] = filter_var($cell[$flag] ?? false, FILTER_VALIDATE_BOOL);
+            }
+            if ($model === ProjectStructure::class) {
+                $flags['can_view'] = false;
             }
 
             if (! array_filter($flags)) {

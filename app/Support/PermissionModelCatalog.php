@@ -57,6 +57,7 @@ class PermissionModelCatalog
                 'App\Models\Admin\Logistics\LogisticsSetting' => 'إعدادات اللوجستي',
             ],
             'إدارة المشاريع' => [
+                'App\Models\Admin\ProjectStructure' => 'هيكليات المشاريع',
                 'App\Models\Admin\ProjectTask' => 'المهام',
                 'App\Models\Admin\MediaPlan' => 'الخطة الإعلامية',
                 'App\Models\Admin\MovementPlan' => 'خطة الحركة',

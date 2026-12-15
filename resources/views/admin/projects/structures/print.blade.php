@@ -42,6 +42,9 @@
         .structure-chart-node__count { color: var(--shape); font-size: 10pt; font-weight: 700; }
         .structure-chart-node__external { margin-top: 1mm; color: #805019; font-size: 7pt; }
         .document-structure-chart { --document-orange:#f36b21; --document-blue:#176985; position:relative; direction:rtl; width:174mm; height:222mm; padding:0 5mm 13mm; background:#fff; color:#181818; }
+        .document-structure-chart__relations { position:absolute; z-index:1; inset:0; width:100%; height:100%; overflow:visible; pointer-events:none; }
+        .document-structure-chart__relation-line { fill:none; stroke:var(--document-orange); stroke-width:.3mm; stroke-linecap:round; stroke-linejoin:round; opacity:.72; }
+        .document-structure-chart__project,.document-structure-chart__leadership,.document-structure-chart__columns,.document-structure-chart__locations { position:relative; z-index:2; }
         .document-structure-chart__project { height:11mm; display:flex; align-items:center; justify-content:center; margin:0 4mm 3mm; background:var(--document-blue); color:#fff; font-size:11pt; font-weight:700; }
         .document-structure-chart__leadership { display:flex; flex-direction:column; align-items:center; }
         .document-structure-chart__top-node { position:relative; z-index:2; height:12mm; display:flex; align-items:center; justify-content:center; margin-bottom:3.5mm; border-radius:3mm; box-shadow:.6mm .8mm 1.2mm rgba(0,0,0,.3); font-size:13pt; font-weight:700; }
@@ -51,13 +54,16 @@
         .document-structure-chart__top-node.is-officer { width:47%; height:11mm; justify-content:space-between; padding:0 6mm; border:.3mm solid #ffb568; background:#fff; font-size:11pt; }
         .document-structure-chart__top-node.is-officer b { color:var(--document-orange); font-size:9pt; }
         .document-structure-chart__columns { position:relative; display:grid; grid-template-columns:repeat(3,1fr); direction:rtl; gap:13mm; margin-top:2mm; padding-top:4mm; }
+        .document-structure-chart__columns[data-layout="center-wide"] { grid-template-columns:1fr 1.35fr 1fr; }
+        .document-structure-chart__columns[data-layout="sides-wide"] { grid-template-columns:1.2fr .8fr 1.2fr; }
         .document-structure-chart__columns::before { content:''; position:absolute; top:-6mm; right:11%; left:11%; height:10mm; border-top:.3mm solid var(--document-orange); border-right:.3mm solid var(--document-orange); border-left:.3mm solid var(--document-orange); }
-        .document-structure-chart__column { position:relative; z-index:1; display:flex; flex-direction:column; gap:2.5mm; direction:rtl; }
+        .document-structure-chart__column { position:relative; z-index:1; display:flex; flex-direction:column; align-items:center; gap:var(--document-gap,2.5mm); direction:rtl; }
         .document-structure-chart__column::before { content:''; position:absolute; top:-4mm; right:50%; height:4mm; border-right:.3mm solid var(--document-orange); }
-        .document-structure-chart__node { min-height:9mm; display:flex; align-items:center; justify-content:space-between; gap:2mm; padding:1mm 2.5mm; border:.3mm solid #ffad55; border-radius:2mm; background:#fff; box-shadow:.5mm .7mm 1mm rgba(0,0,0,.24); font-size:8.5pt; line-height:1.2; }
+        .document-structure-chart__node { width:100%; min-height:9mm; display:flex; align-items:center; justify-content:space-between; gap:2mm; padding:1mm 2.5mm; border:.3mm solid #ffad55; border-radius:2mm; background:#fff; box-shadow:.5mm .7mm 1mm rgba(0,0,0,.24); font-size:8.5pt; line-height:1.2; }
         .document-structure-chart__node b { color:var(--document-orange); font-size:8pt; font-weight:400; white-space:nowrap; }
         .document-structure-chart__note { padding:1mm 2mm; color:#176985; font-size:7pt; line-height:1.65; text-align:right; }
         .document-structure-chart__locations { position:absolute; right:8mm; bottom:2mm; left:8mm; padding:1.5mm 3mm; background:#ef6c2d; color:#fff; font-size:7.5pt; text-align:center; }
+        .document-structure-chart__top-node::after,.document-structure-chart__columns::before,.document-structure-chart__column::before { display:none !important; }
         .page-number { position: absolute; right: 13mm; bottom: 6mm; left: 13mm; padding-top: 1.5mm; border-top: 1px solid var(--accent); color: var(--accent-strong); text-align: center; font-size: 8pt; }
         @media print {
             * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
@@ -111,6 +117,7 @@
     @endforeach
 
     <script>
+        @include('admin.projects.structures._document_relations_script')
         function fitStructureChart() {
             document.querySelectorAll('.print-chart-frame').forEach(frame => {
                 const chart = frame.querySelector('.structure-chart-canvas');
@@ -119,6 +126,7 @@
                 const scale = Math.min(1, frame.clientWidth / chart.scrollWidth, frame.clientHeight / chart.scrollHeight);
                 chart.style.zoom = Math.max(.1, scale);
             });
+            requestAnimationFrame(() => drawDocumentStructureRelations());
         }
         window.addEventListener('load', fitStructureChart);
         window.addEventListener('beforeprint', fitStructureChart);
