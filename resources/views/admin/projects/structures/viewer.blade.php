@@ -57,7 +57,14 @@
             </div>
         </div>
 
-        @if ($version->rootNodes->isEmpty())
+        @if ($version->editor_type === 'canvas')
+            <div class="structure-chart-viewport" id="structure-chart-viewport">
+                <div class="structure-chart-canvas" id="structure-chart-canvas">
+                    @include('admin.projects.structures._canvas_scene')
+                </div>
+            </div>
+            <div class="text-muted text-center small mt-2" id="chart-scale-note"></div>
+        @elseif ($version->rootNodes->isEmpty())
             <div class="text-muted text-center py-5">لا يحتوي هذا الإصدار على عناصر.</div>
         @else
             <div class="structure-chart-viewport" id="structure-chart-viewport">
@@ -82,7 +89,7 @@
 .viewer-search { width:210px; }
 .structure-viewer-card:fullscreen { overflow:auto; background:var(--bs-body-bg); padding:1rem; }
 .structure-viewer-card:fullscreen .structure-chart-viewport { min-height:calc(100vh - 180px); }
-.structure-chart-node.is-search-match,.document-structure-chart__node.is-search-match,.document-structure-chart__top-node.is-search-match { outline:3px solid #ffc107; outline-offset:3px; }
+.structure-chart-node.is-search-match,.document-structure-chart__node.is-search-match,.document-structure-chart__top-node.is-search-match,.canvas-scene__element.is-search-match { outline:3px solid #ffc107; outline-offset:3px; }
 .structure-chart-brand { display:flex; align-items:center; justify-content:space-between; gap:1rem; padding:.7rem 1rem; border-top:3px solid #ff8427; border-bottom:2px solid #ff8427; }
 .structure-chart-brand img { height:48px; width:auto; }
 .structure-chart-brand__department { color:#d96a10; font-weight:700; font-size:.85rem; }
@@ -162,7 +169,7 @@ document.addEventListener('DOMContentLoaded', function () {
     const search = document.getElementById('chart-search');
     search.addEventListener('input', function () {
         const term = this.value.trim().toLocaleLowerCase('ar');
-        const nodes = [...chart.querySelectorAll('.structure-chart-node,.document-structure-chart__node,.document-structure-chart__top-node')];
+        const nodes = [...chart.querySelectorAll('.structure-chart-node,.document-structure-chart__node,.document-structure-chart__top-node,.canvas-scene__element')];
         nodes.forEach(node => node.classList.toggle('is-search-match', term !== '' && node.textContent.toLocaleLowerCase('ar').includes(term)));
         const first = nodes.find(node => node.classList.contains('is-search-match'));
         if (first) first.scrollIntoView({behavior:'smooth',block:'center',inline:'center'});

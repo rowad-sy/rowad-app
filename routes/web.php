@@ -217,6 +217,9 @@ Route::middleware(['auth', 'verified', 'active', 'password_changed'])->group(fun
             Route::get('edit', [ProjectStructureController::class, 'edit'])->name('edit');
             Route::post('import', [ProjectStructureController::class, 'import'])->name('import');
             Route::post('blank', [ProjectStructureController::class, 'createBlank'])->name('blank');
+            Route::post('canvas', [ProjectStructureController::class, 'createCanvas'])->name('canvas.create');
+            Route::get('versions/{version}/canvas', [ProjectStructureController::class, 'canvasEditor'])->name('canvas.edit');
+            Route::put('versions/{version}/canvas', [ProjectStructureController::class, 'updateCanvas'])->name('canvas.update');
             Route::post('versions/{version}/nodes', [ProjectStructureController::class, 'saveNode'])->name('nodes.save');
             Route::put('versions/{version}/layout', [ProjectStructureController::class, 'updateLayout'])->name('layout.update');
             Route::delete('versions/{version}/nodes/{node}', [ProjectStructureController::class, 'destroyNode'])->name('nodes.destroy');

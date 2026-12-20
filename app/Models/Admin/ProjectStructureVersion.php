@@ -13,13 +13,13 @@ class ProjectStructureVersion extends Model
     public const STATUSES = ['draft', 'published', 'archived'];
 
     protected $fillable = [
-        'uuid', 'structure_id', 'version_number', 'status', 'effective_from',
-        'change_notes', 'suggested_locations', 'design_config', 'created_by', 'published_by', 'published_at',
+        'uuid', 'structure_id', 'version_number', 'status', 'editor_type', 'effective_from',
+        'change_notes', 'suggested_locations', 'design_config', 'canvas_data', 'created_by', 'published_by', 'published_at',
     ];
 
     protected function casts(): array
     {
-        return ['effective_from' => 'date', 'published_at' => 'datetime', 'suggested_locations' => 'array', 'design_config' => 'array'];
+        return ['effective_from' => 'date', 'published_at' => 'datetime', 'suggested_locations' => 'array', 'design_config' => 'array', 'canvas_data' => 'array'];
     }
 
     public function structure(): BelongsTo

@@ -202,6 +202,72 @@ it('adapts a single org builder chart without losing its hierarchy and visual id
         ->and($note->parent_id)->toBe($head->id);
 });
 
+it('creates saves and renders an independent free canvas structure version', function () {
+    $user = structureAdmin();
+    $project = Project::create(['name' => 'مشروع الرسم الحر']);
+
+    $this->actingAs($user)->post(route('admin.projects.structure.canvas.create', $project), [
+        'name' => 'هيكلية الرسم الحر',
+    ])->assertRedirect();
+
+    $version = ProjectStructure::where('project_id', $project->id)->firstOrFail()->versions()->firstOrFail();
+    expect($version->editor_type)->toBe('canvas')
+        ->and($version->status)->toBe('draft')
+        ->and($version->canvas_data['version'])->toBe(1)
+        ->and($version->nodes()->count())->toBe(0);
+
+    $scene = [
+        'version' => 1,
+        'page' => ['width' => 794, 'height' => 1123, 'background' => '#ffffff'],
+        'guides' => ['column_layout' => 'center-wide'],
+        'elements' => [
+            ['id' => 'manager', 'type' => 'box', 'x' => 200, 'y' => 100, 'width' => 240, 'height' => 60, 'text' => 'مدير المشروع', 'region' => 'leadership', 'style' => ['background' => '#f36b21', 'color' => '#ffffff', 'borderColor' => '#f36b21', 'borderWidth' => 1, 'borderRadius' => 8, 'fontSize' => 16, 'fontWeight' => 700]],
+            ['id' => 'team', 'type' => 'box', 'x' => 200, 'y' => 260, 'width' => 240, 'height' => 60, 'text' => 'فريق المشروع', 'region' => 'center', 'style' => ['background' => '#ffffff', 'color' => '#181818', 'borderColor' => '#ffad55', 'borderWidth' => 1, 'borderRadius' => 8, 'fontSize' => 14, 'fontWeight' => 500]],
+        ],
+        'connectors' => [['id' => 'line-1', 'from' => 'manager', 'to' => 'team', 'color' => '#f36b21', 'width' => 2, 'route' => ['x' => 360, 'y' => 220]]],
+    ];
+
+    $this->actingAs($user)->putJson(route('admin.projects.structure.canvas.update', [$project, $version]), [
+        'version_updated_at' => $version->updated_at->toJSON(),
+        'scene' => $scene,
+    ])->assertOk()->assertJsonStructure(['message', 'version_updated_at']);
+
+    expect($version->fresh()->canvas_data['elements'])->toHaveCount(2)
+        ->and($version->fresh()->canvas_data['connectors'][0]['from'])->toBe('manager')
+        ->and($version->fresh()->canvas_data['connectors'][0]['route'])->toBe(['x' => 360, 'y' => 220])
+        ->and($version->fresh()->canvas_data['guides']['column_layout'])->toBe('center-wide');
+
+    $this->actingAs($user)->get(route('admin.projects.structure.canvas.edit', [$project, $version]))
+        ->assertOk()->assertSee('canvas-builder', false)->assertSee('data-connector-handle', false)
+        ->assertSee('canvas-route-x', false)->assertSee('canvas-route-reset', false)->assertSee('مدير المشروع');
+    $this->actingAs($user)->get(route('admin.projects.structure.show', [$project, 'version' => $version->id]))
+        ->assertOk()->assertSee('canvas-scene', false)->assertSee('فريق المشروع');
+    $this->actingAs($user)->get(route('admin.projects.structure.print', [$project, $version]))
+        ->assertOk()->assertSee('canvas-scene', false)->assertSee('مدير المشروع');
+
+    $this->actingAs($user)->post(route('admin.projects.structure.clone', [$project, $version]))
+        ->assertRedirect()->assertSessionHasNoErrors();
+    $copy = $version->structure->versions()->where('version_number', 2)->firstOrFail();
+    expect($copy->editor_type)->toBe('canvas')
+        ->and($copy->status)->toBe('draft')
+        ->and($copy->canvas_data)->toBe($version->fresh()->canvas_data);
+});
+
+it('rejects free canvas connectors that point to missing elements', function () {
+    $user = structureAdmin();
+    $project = Project::create(['name' => 'مشروع علاقة خاطئة']);
+    $structure = ProjectStructure::create(['uuid' => (string) Str::uuid(), 'project_id' => $project->id, 'name' => 'هيكلية حرة', 'created_by' => $user->id]);
+    $version = $structure->versions()->create(['uuid' => (string) Str::uuid(), 'version_number' => 1, 'status' => 'draft', 'editor_type' => 'canvas', 'created_by' => $user->id]);
+    $scene = [
+        'version' => 1, 'page' => ['width' => 794, 'height' => 1123, 'background' => '#ffffff'],
+        'elements' => [['id' => 'one', 'type' => 'text', 'x' => 10, 'y' => 10, 'width' => 100, 'height' => 30, 'text' => 'نص', 'region' => 'free', 'style' => ['background' => '#ffffff', 'color' => '#181818', 'borderColor' => '#ffffff', 'borderWidth' => 0, 'borderRadius' => 0, 'fontSize' => 12, 'fontWeight' => 400]]],
+        'connectors' => [['id' => 'bad', 'from' => 'one', 'to' => 'missing', 'color' => '#f36b21', 'width' => 2]],
+    ];
+
+    $this->actingAs($user)->putJson(route('admin.projects.structure.canvas.update', [$project, $version]), ['scene' => $scene])
+        ->assertUnprocessable()->assertJsonValidationErrors('scene.connectors.0');
+});
+
 it('rejects org builder bundles containing more than one chart', function () {
     $user = structureAdmin();
     $project = Project::create(['name' => 'مشروع مستورد']);

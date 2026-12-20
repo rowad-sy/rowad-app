@@ -100,7 +100,9 @@
 
         <div class="print-chart-frame">
             <div class="structure-chart-canvas">
-                @if ($hasDocumentLayout && $printLayout === 'single')
+                @if ($version->editor_type === 'canvas')
+                    @include('admin.projects.structures._canvas_scene')
+                @elseif ($hasDocumentLayout && $printLayout === 'single')
                     @include('admin.projects.structures._document_chart')
                 @else
                     <div class="chart-title">هيكلية مشروع {{ $project->name }}</div>

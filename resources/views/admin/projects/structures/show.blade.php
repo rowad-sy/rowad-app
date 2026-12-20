@@ -33,14 +33,19 @@
                 <p class="text-muted mb-0">سيُنشئ النظام مسودة آمنة يمكنك مراجعتها قبل النشر.</p>
             </div>
             <div class="row g-3 mb-4">
-                <div class="col-md-6">
+                <div class="col-md-4">
                     <button type="button" class="structure-source-card is-active" data-structure-source="blank">
                         <i class="bi bi-diagram-3"></i><span><strong>البدء بهيكلية فارغة</strong><small>أنشئ العناصر يدوياً باستخدام المحرر المرئي.</small></span><i class="bi bi-check-circle-fill structure-source-card__check"></i>
                     </button>
                 </div>
-                <div class="col-md-6">
+                <div class="col-md-4">
                     <button type="button" class="structure-source-card" data-structure-source="import">
                         <i class="bi bi-filetype-json"></i><span><strong>استيراد ملف JSON</strong><small>استخدم ملف هيكلية جاهزاً ثم راجعه قبل النشر.</small></span><i class="bi bi-check-circle-fill structure-source-card__check"></i>
+                    </button>
+                </div>
+                <div class="col-md-4">
+                    <button type="button" class="structure-source-card" data-structure-source="canvas">
+                        <i class="bi bi-bounding-box-circles"></i><span><strong>المحرر الحر التجريبي</strong><small>ارسم صناديق ونصوصاً وعلاقات دون فرض عقد تنظيمية.</small></span><i class="bi bi-check-circle-fill structure-source-card__check"></i>
                     </button>
                 </div>
             </div>
@@ -71,6 +76,19 @@
                     <div class="d-flex justify-content-end mt-4"><button class="btn btn-primary" type="submit">استيراد وإنشاء المسودة <i class="bi bi-arrow-left ms-1"></i></button></div>
                 </form>
             </div>
+            <div class="d-none" data-structure-panel="canvas">
+                <form method="POST" action="{{ route('admin.projects.structure.canvas.create', $project) }}" class="structure-create-form">
+                    @csrf
+                    <div class="row g-3"><div class="col-lg-7">
+                        <label class="form-label" for="canvas-structure-name">اسم الهيكلية</label>
+                        <input id="canvas-structure-name" name="name" class="form-control" value="هيكلية {{ $project->name }}" required maxlength="255">
+                        <div class="form-text">ينشئ إصداراً مستقلاً بالمحرر الحر ويمكن حذفه دون التأثير في الطريقة الحالية.</div>
+                    </div><div class="col-lg-5">
+                        @include('admin.projects.structures._centers', ['centerInputIdPrefix' => 'canvas'])
+                    </div></div>
+                    <div class="d-flex justify-content-end mt-4"><button class="btn btn-primary" type="submit">إنشاء التصميم الحر <i class="bi bi-arrow-left ms-1"></i></button></div>
+                </form>
+            </div>
         </div>
     </div>
     @endif
@@ -78,6 +96,9 @@
     <div class="card mb-3 structure-editor-heading"><div class="card-body py-3 d-flex flex-wrap justify-content-between align-items-center gap-3">
         <div><div class="text-muted small">{{ $project->name }}</div><strong>{{ $structure->name }}</strong></div>
         <div class="d-flex align-items-center gap-2">
+            @if ($canCreateStructure)
+                <form method="POST" action="{{ route('admin.projects.structure.canvas.create', $project) }}" onsubmit="return confirm('سيتم إنشاء إصدار تجريبي جديد بالمحرر الحر. متابعة؟')">@csrf<input type="hidden" name="name" value="{{ $structure->name }}"><button class="btn btn-outline-primary btn-sm" type="submit"><i class="bi bi-bounding-box-circles me-1"></i>إصدار حر جديد</button></form>
+            @endif
             <label class="small text-muted mb-0" for="structure-version-select">الإصدار</label>
             <select id="structure-version-select" class="form-select form-select-sm structure-version-select">
                 @foreach ($structure->versions as $item)

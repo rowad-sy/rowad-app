@@ -96,6 +96,10 @@ class ProjectStructureController extends Controller
             $version?->load(['centers', 'nodes.children', 'rootNodes']);
         }
 
+        if ($version?->editor_type === 'canvas' && $version->status === 'draft' && $this->canStructure($project, 'edit')) {
+            return redirect()->route('admin.projects.structure.canvas.edit', [$project, $version]);
+        }
+
         return view('admin.projects.structures.show', [
             'project' => $project,
             'structure' => $structure,
@@ -157,6 +161,101 @@ class ProjectStructureController extends Controller
 
         return redirect()->route('admin.projects.structure.edit', [$project, 'version' => $version->id])
             ->with('success', 'تم إنشاء مسودة فارغة. يمكنك إضافة عناصرها الآن.');
+    }
+
+    public function createCanvas(Project $project, Request $request)
+    {
+        $this->authorizeStructure($project, 'create');
+        $validated = $request->validate([
+            'name' => ['required', 'string', 'max:255'],
+            'centers' => ['nullable', 'array'],
+            'centers.*' => [Rule::exists('center_project', 'center_id')->where('project_id', $project->id)],
+        ]);
+
+        $structure = ProjectStructure::firstOrCreate(
+            ['project_id' => $project->id],
+            ['uuid' => (string) Str::uuid(), 'name' => $validated['name'], 'created_by' => auth()->id()]
+        );
+        $version = $structure->versions()->create([
+            'uuid' => (string) Str::uuid(),
+            'version_number' => ((int) $structure->versions()->max('version_number')) + 1,
+            'status' => 'draft',
+            'editor_type' => 'canvas',
+            'change_notes' => 'مسودة بالمحرر الحر',
+            'canvas_data' => $this->defaultCanvasData($project),
+            'created_by' => auth()->id(),
+        ]);
+        $version->centers()->sync($validated['centers'] ?? []);
+
+        return redirect()->route('admin.projects.structure.canvas.edit', [$project, $version])
+            ->with('success', 'تم إنشاء مسودة بالمحرر الحر.');
+    }
+
+    public function canvasEditor(Project $project, ProjectStructureVersion $version)
+    {
+        $this->authorizeStructure($project, 'edit');
+        $this->assertVersionProject($project, $version);
+        abort_unless($version->editor_type === 'canvas' && $version->status === 'draft', 404);
+        $version->load('centers');
+
+        return view('admin.projects.structures.canvas', compact('project', 'version'));
+    }
+
+    public function updateCanvas(Project $project, ProjectStructureVersion $version, Request $request)
+    {
+        $this->authorizeStructure($project, 'edit');
+        $this->assertVersionProject($project, $version);
+        abort_unless($version->editor_type === 'canvas' && $version->status === 'draft', 422);
+        $this->assertDraftIsCurrent($version, $request->input('version_updated_at'));
+
+        $validated = $request->validate([
+            'version_updated_at' => ['nullable', 'string'],
+            'scene' => ['required', 'array'],
+            'scene.version' => ['required', 'integer', 'in:1'],
+            'scene.page' => ['required', 'array'],
+            'scene.page.width' => ['required', 'integer', 'min:500', 'max:3000'],
+            'scene.page.height' => ['required', 'integer', 'min:700', 'max:5000'],
+            'scene.page.background' => ['required', 'regex:/^#[0-9A-Fa-f]{6}$/'],
+            'scene.guides' => ['nullable', 'array'],
+            'scene.guides.column_layout' => ['required_with:scene.guides', Rule::in(['equal', 'center-wide', 'sides-wide'])],
+            'scene.elements' => ['present', 'array', 'max:300'],
+            'scene.elements.*.id' => ['required', 'string', 'max:80', 'distinct'],
+            'scene.elements.*.type' => ['required', Rule::in(['box', 'text'])],
+            'scene.elements.*.x' => ['required', 'numeric', 'min:0', 'max:3000'],
+            'scene.elements.*.y' => ['required', 'numeric', 'min:0', 'max:5000'],
+            'scene.elements.*.width' => ['required', 'numeric', 'min:30', 'max:2000'],
+            'scene.elements.*.height' => ['required', 'numeric', 'min:20', 'max:1000'],
+            'scene.elements.*.text' => ['nullable', 'string', 'max:1000'],
+            'scene.elements.*.region' => ['nullable', Rule::in(['leadership', 'right', 'center', 'left', 'free'])],
+            'scene.elements.*.style' => ['required', 'array'],
+            'scene.elements.*.style.background' => ['required', 'regex:/^#[0-9A-Fa-f]{6}$/'],
+            'scene.elements.*.style.color' => ['required', 'regex:/^#[0-9A-Fa-f]{6}$/'],
+            'scene.elements.*.style.borderColor' => ['required', 'regex:/^#[0-9A-Fa-f]{6}$/'],
+            'scene.elements.*.style.borderWidth' => ['required', 'integer', 'min:0', 'max:10'],
+            'scene.elements.*.style.borderRadius' => ['required', 'integer', 'min:0', 'max:60'],
+            'scene.elements.*.style.fontSize' => ['required', 'integer', 'min:8', 'max:72'],
+            'scene.elements.*.style.fontWeight' => ['required', Rule::in([400, 500, 700])],
+            'scene.connectors' => ['present', 'array', 'max:500'],
+            'scene.connectors.*.id' => ['required', 'string', 'max:80', 'distinct'],
+            'scene.connectors.*.from' => ['required', 'string', 'max:80'],
+            'scene.connectors.*.to' => ['required', 'string', 'max:80'],
+            'scene.connectors.*.color' => ['required', 'regex:/^#[0-9A-Fa-f]{6}$/'],
+            'scene.connectors.*.width' => ['required', 'integer', 'min:1', 'max:8'],
+            'scene.connectors.*.route' => ['nullable', 'array'],
+            'scene.connectors.*.route.x' => ['required_with:scene.connectors.*.route', 'numeric', 'min:0', 'max:3000'],
+            'scene.connectors.*.route.y' => ['required_with:scene.connectors.*.route', 'numeric', 'min:0', 'max:5000'],
+        ]);
+
+        $elementIds = collect($validated['scene']['elements'])->pluck('id');
+        foreach ($validated['scene']['connectors'] as $index => $connector) {
+            if ($connector['from'] === $connector['to'] || ! $elementIds->contains($connector['from']) || ! $elementIds->contains($connector['to'])) {
+                throw ValidationException::withMessages(["scene.connectors.$index" => 'يجب أن يرتبط الخط بعنصرين موجودين في الصفحة.']);
+            }
+        }
+
+        $version->update(['canvas_data' => $validated['scene']]);
+
+        return response()->json(['message' => 'تم حفظ التصميم.', 'version_updated_at' => $version->fresh()->updated_at->toJSON()]);
     }
 
     public function saveNode(Project $project, ProjectStructureVersion $version, Request $request)
@@ -388,6 +487,22 @@ class ProjectStructureController extends Controller
         $this->authorizeStructure($project, 'create');
         $this->assertVersionProject($project, $version);
 
+        if ($version->editor_type === 'canvas') {
+            $draft = $version->structure->versions()->create([
+                'uuid' => (string) Str::uuid(),
+                'version_number' => ((int) $version->structure->versions()->max('version_number')) + 1,
+                'status' => 'draft', 'editor_type' => 'canvas',
+                'change_notes' => "نسخة قابلة للتعديل من الإصدار {$version->version_number}",
+                'suggested_locations' => $version->suggested_locations,
+                'canvas_data' => $version->canvas_data,
+                'created_by' => auth()->id(),
+            ]);
+            $draft->centers()->sync($version->centers()->pluck('centers.id')->all());
+
+            return redirect()->route('admin.projects.structure.canvas.edit', [$project, $draft])
+                ->with('success', 'تم إنشاء مسودة حرة جديدة من الإصدار المحدد.');
+        }
+
         $payload = $this->json->export($version);
         $payload['structure']['notes'] = "نسخة قابلة للتعديل من الإصدار {$version->version_number}";
         $draft = $this->json->import(
@@ -408,7 +523,10 @@ class ProjectStructureController extends Controller
         $name = Str::slug($project->name) ?: 'project-structure';
 
         return response()->streamDownload(function () use ($version) {
-            echo json_encode($this->json->export($version), JSON_UNESCAPED_UNICODE | JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES);
+            $payload = $version->editor_type === 'canvas'
+                ? ['schema_version' => 'canvas-1.0', 'editor_type' => 'canvas', 'canvas_data' => $version->canvas_data]
+                : $this->json->export($version);
+            echo json_encode($payload, JSON_UNESCAPED_UNICODE | JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES);
         }, "$name-structure-v{$version->version_number}.json", ['Content-Type' => 'application/json; charset=UTF-8']);
     }
 
@@ -454,6 +572,21 @@ class ProjectStructureController extends Controller
     private function assertVersionProject(Project $project, ProjectStructureVersion $version): void
     {
         abort_unless((int) $version->structure()->value('project_id') === $project->id, 404);
+    }
+
+    private function defaultCanvasData(Project $project): array
+    {
+        return [
+            'version' => 1,
+            'page' => ['width' => 794, 'height' => 1123, 'background' => '#ffffff'],
+            'guides' => ['column_layout' => 'equal'],
+            'elements' => [[
+                'id' => 'project-title', 'type' => 'box', 'x' => 47, 'y' => 45, 'width' => 700, 'height' => 44,
+                'text' => 'مشروع '.$project->name, 'region' => 'leadership',
+                'style' => ['background' => '#176985', 'color' => '#ffffff', 'borderColor' => '#176985', 'borderWidth' => 1, 'borderRadius' => 0, 'fontSize' => 16, 'fontWeight' => 700],
+            ]],
+            'connectors' => [],
+        ];
     }
 
     private function canStructure(Project $project, string $action): bool
