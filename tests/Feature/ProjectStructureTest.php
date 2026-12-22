@@ -214,7 +214,16 @@ it('creates saves and renders an independent free canvas structure version', fun
     expect($version->editor_type)->toBe('canvas')
         ->and($version->status)->toBe('draft')
         ->and($version->canvas_data['version'])->toBe(1)
+        ->and($version->canvas_data['elements'])->toHaveCount(8)
+        ->and($version->canvas_data['connectors'])->toHaveCount(5)
+        ->and(collect($version->canvas_data['elements'])->pluck('text'))->toContain('مدير المشاريع', 'مسؤول المشروع (1)', 'عنصر العمود الأوسط')
         ->and($version->nodes()->count())->toBe(0);
+
+    $this->actingAs($user)->putJson(route('admin.projects.structure.canvas.update', [$project, $version]), [
+        'version_updated_at' => $version->updated_at->toJSON(),
+        'scene' => $version->canvas_data,
+    ])->assertOk();
+    $version->refresh();
 
     $scene = [
         'version' => 1,
@@ -251,6 +260,27 @@ it('creates saves and renders an independent free canvas structure version', fun
     expect($copy->editor_type)->toBe('canvas')
         ->and($copy->status)->toBe('draft')
         ->and($copy->canvas_data)->toBe($version->fresh()->canvas_data);
+
+    $target = Project::create(['name' => 'مشروع استيراد الرسم الحر']);
+    $canvasFile = UploadedFile::fake()->createWithContent('canvas.json', json_encode([
+        'schema_version' => 'canvas-1.0',
+        'editor_type' => 'canvas',
+        'structure' => ['name' => 'هيكلية Canvas مستوردة', 'notes' => 'اختبار الاستيراد'],
+        'suggested_locations' => ['مارع'],
+        'canvas_data' => $version->fresh()->canvas_data,
+    ], JSON_UNESCAPED_UNICODE));
+    $this->actingAs($user)->post(route('admin.projects.structure.import', $target), ['structure_file' => $canvasFile])
+        ->assertRedirect()->assertSessionHasNoErrors();
+    $imported = ProjectStructure::where('project_id', $target->id)->firstOrFail()->versions()->firstOrFail();
+    expect($imported->editor_type)->toBe('canvas')
+        ->and($imported->suggested_locations)->toBe(['مارع'])
+        ->and($imported->canvas_data)->toBe($version->fresh()->canvas_data);
+
+    $tallScene = $version->fresh()->canvas_data;
+    $tallScene['page']['height'] = 2246;
+    $version->update(['canvas_data' => $tallScene]);
+    $tallPrint = $this->actingAs($user)->get(route('admin.projects.structure.print', [$project, $version]))->assertOk();
+    expect(substr_count($tallPrint->getContent(), 'class="canvas-print-viewport"'))->toBe(2);
 });
 
 it('rejects free canvas connectors that point to missing elements', function () {

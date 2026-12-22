@@ -188,7 +188,7 @@
                     @if ($canCreateStructure)
                     <div class="card mb-3"><div class="card-body">
                         <h2 class="h5">استيراد إصدار جديد</h2>
-                        <p class="text-muted small">ينشئ ملف JSON مسودة جديدة مستقلة ولا يغيّر الإصدار المنشور.</p>
+                        <p class="text-muted small">يدعم ملفات الهيكلية المنظمة وملفات Canvas؛ وينشئ مسودة جديدة مستقلة دون تغيير الإصدار المنشور.</p>
                         <form method="POST" action="{{ route('admin.projects.structure.import', $project) }}" enctype="multipart/form-data">
                             @csrf
                             <input type="file" name="structure_file" accept="application/json,.json" class="form-control form-control-sm mb-2" required>

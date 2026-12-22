@@ -16,6 +16,10 @@
         .print-sheet { position: relative; width: 210mm; height: 297mm; margin: 0 auto 10mm; padding: 12mm 13mm 14mm; overflow: hidden; background: #fff; }
         .print-sheet { page-break-after: always; }
         .print-sheet:last-of-type { page-break-after: auto; }
+        .print-sheet--canvas { padding: 0; }
+        .canvas-print-viewport { position: absolute; inset: 0; overflow: hidden; background: #fff; }
+        .canvas-print-scale { position: absolute; top: 0; left: 0; transform-origin: top left; }
+        .canvas-print-offset { position: relative; transform-origin: top left; }
         .sheet-head { height: 23mm; display: flex; align-items: center; justify-content: space-between; gap: 10mm; border-top: 3px solid var(--accent); border-bottom: 2px solid var(--accent); padding: 2mm 1mm; }
         .sheet-head img { width: auto; height: 14mm; }
         .sheet-head__department { color: var(--accent-strong); font-size: 13pt; font-weight: 700; }
@@ -78,12 +82,23 @@
     <div class="print-actions">
         <button class="btn btn-primary" type="button" onclick="window.print()"><i class="bi bi-file-earmark-pdf"></i> حفظ PDF / طباعة</button>
         <a class="btn btn-outline-secondary" href="{{ route('admin.projects.structure.show', [$project, 'version' => $version->id]) }}">رجوع</a>
-        <a class="btn {{ $printLayout === 'single' ? 'btn-secondary' : 'btn-outline-secondary' }}" href="{{ route('admin.projects.structure.print', [$project, $version, 'layout' => 'single']) }}">صفحة واحدة</a>
-        <a class="btn {{ $printLayout === 'branches' ? 'btn-secondary' : 'btn-outline-secondary' }}" href="{{ route('admin.projects.structure.print', [$project, $version, 'layout' => 'branches']) }}">تقسيم الفروع</a>
+        @if ($version->editor_type !== 'canvas')
+            <a class="btn {{ $printLayout === 'single' ? 'btn-secondary' : 'btn-outline-secondary' }}" href="{{ route('admin.projects.structure.print', [$project, $version, 'layout' => 'single']) }}">صفحة واحدة</a>
+            <a class="btn {{ $printLayout === 'branches' ? 'btn-secondary' : 'btn-outline-secondary' }}" href="{{ route('admin.projects.structure.print', [$project, $version, 'layout' => 'branches']) }}">تقسيم الفروع</a>
+        @endif
     </div>
 
     @foreach ($printPages as $pageIndex => $printPage)
-    <main class="print-sheet">
+    <main class="print-sheet {{ $version->editor_type === 'canvas' ? 'print-sheet--canvas' : '' }}">
+        @if ($version->editor_type === 'canvas')
+            <div class="canvas-print-viewport" data-canvas-print-page data-page-height="1123">
+                <div class="canvas-print-scale">
+                    <div class="canvas-print-offset" style="transform:translateY(-{{ $printPage['canvas_offset'] }}px)">
+                        @include('admin.projects.structures._canvas_scene')
+                    </div>
+                </div>
+            </div>
+        @else
         <header class="sheet-head">
             <div>
                 <div class="sheet-head__department">إدارة المشاريع</div>
@@ -100,9 +115,7 @@
 
         <div class="print-chart-frame">
             <div class="structure-chart-canvas">
-                @if ($version->editor_type === 'canvas')
-                    @include('admin.projects.structures._canvas_scene')
-                @elseif ($hasDocumentLayout && $printLayout === 'single')
+                @if ($hasDocumentLayout && $printLayout === 'single')
                     @include('admin.projects.structures._document_chart')
                 @else
                     <div class="chart-title">هيكلية مشروع {{ $project->name }}</div>
@@ -115,6 +128,7 @@
         </div>
 
         <footer class="page-number">مؤسسة الرواد للتعاون والتنمية · صفحة {{ $pageIndex + 1 }} من {{ count($printPages) }}</footer>
+        @endif
     </main>
     @endforeach
 
@@ -127,6 +141,14 @@
                 chart.style.zoom = 1;
                 const scale = Math.min(1, frame.clientWidth / chart.scrollWidth, frame.clientHeight / chart.scrollHeight);
                 chart.style.zoom = Math.max(.1, scale);
+            });
+            document.querySelectorAll('[data-canvas-print-page]').forEach(viewport => {
+                const scene = viewport.querySelector('.canvas-scene');
+                const scaleTarget = viewport.querySelector('.canvas-print-scale');
+                if (!scene || !scaleTarget) return;
+                const pageHeight = Number(viewport.dataset.pageHeight);
+                const scale = Math.min(viewport.clientWidth / scene.offsetWidth, viewport.clientHeight / pageHeight);
+                scaleTarget.style.transform = `scale(${scale})`;
             });
             requestAnimationFrame(() => drawDocumentStructureRelations());
         }

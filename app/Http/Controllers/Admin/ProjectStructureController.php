@@ -13,6 +13,7 @@ use App\Services\OrgBuilderStructureAdapter;
 use App\Services\ProjectStructureJsonService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Validator;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
@@ -128,6 +129,31 @@ class ProjectStructureController extends Controller
         }
         if (! is_array($payload)) {
             throw ValidationException::withMessages(['structure_file' => 'يجب أن يحتوي الملف على كائن JSON.']);
+        }
+        if (($payload['schema_version'] ?? null) === 'canvas-1.0' && ($payload['editor_type'] ?? null) === 'canvas') {
+            $scene = $this->validateImportedCanvas($payload['canvas_data'] ?? null);
+            $structure = ProjectStructure::firstOrCreate(
+                ['project_id' => $project->id],
+                [
+                    'uuid' => (string) Str::uuid(),
+                    'name' => data_get($payload, 'structure.name', 'هيكلية '.$project->name),
+                    'created_by' => auth()->id(),
+                ]
+            );
+            $version = $structure->versions()->create([
+                'uuid' => (string) Str::uuid(),
+                'version_number' => ((int) $structure->versions()->max('version_number')) + 1,
+                'status' => 'draft',
+                'editor_type' => 'canvas',
+                'change_notes' => data_get($payload, 'structure.notes', 'استيراد هيكلية Canvas'),
+                'suggested_locations' => $payload['suggested_locations'] ?? [],
+                'canvas_data' => $scene,
+                'created_by' => auth()->id(),
+            ]);
+            $version->centers()->sync($validated['centers'] ?? []);
+
+            return redirect()->route('admin.projects.structure.canvas.edit', [$project, $version])
+                ->with('success', 'تم استيراد الهيكلية الحرة كمسودة جديدة.');
         }
         $warnings = [];
         if ($this->orgBuilder->supports($payload)) {
@@ -524,7 +550,17 @@ class ProjectStructureController extends Controller
 
         return response()->streamDownload(function () use ($version) {
             $payload = $version->editor_type === 'canvas'
-                ? ['schema_version' => 'canvas-1.0', 'editor_type' => 'canvas', 'canvas_data' => $version->canvas_data]
+                ? [
+                    'schema_version' => 'canvas-1.0',
+                    'editor_type' => 'canvas',
+                    'structure' => [
+                        'name' => $version->structure->name,
+                        'source_project_name' => $version->structure->project->name,
+                        'notes' => $version->change_notes,
+                    ],
+                    'suggested_locations' => $version->suggested_locations ?? [],
+                    'canvas_data' => $version->canvas_data,
+                ]
                 : $this->json->export($version);
             echo json_encode($payload, JSON_UNESCAPED_UNICODE | JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES);
         }, "$name-structure-v{$version->version_number}.json", ['Content-Type' => 'application/json; charset=UTF-8']);
@@ -537,7 +573,15 @@ class ProjectStructureController extends Controller
         $version->load(['centers', 'nodes.children', 'rootNodes']);
 
         $printPages = [['nodes' => $version->rootNodes, 'ancestors' => collect()]];
-        if ($request->input('layout') === 'branches' && $version->rootNodes->isNotEmpty()) {
+        if ($version->editor_type === 'canvas') {
+            $canvasPageHeight = 1123;
+            $pageCount = max(1, (int) ceil(($version->canvas_data['page']['height'] ?? $canvasPageHeight) / $canvasPageHeight));
+            $printPages = collect(range(0, $pageCount - 1))->map(fn (int $index) => [
+                'nodes' => collect(),
+                'ancestors' => collect(),
+                'canvas_offset' => $index * $canvasPageHeight,
+            ])->all();
+        } elseif ($request->input('layout') === 'branches' && $version->rootNodes->isNotEmpty()) {
             if ($version->rootNodes->count() > 1) {
                 $printPages = $version->rootNodes->map(fn ($node) => [
                     'nodes' => collect([$node]),
@@ -576,17 +620,92 @@ class ProjectStructureController extends Controller
 
     private function defaultCanvasData(Project $project): array
     {
+        $leadStyle = ['background' => '#f36b21', 'color' => '#ffffff', 'borderColor' => '#d95a17', 'borderWidth' => 1, 'borderRadius' => 12, 'fontSize' => 18, 'fontWeight' => 700];
+        $cardStyle = ['background' => '#ffffff', 'color' => '#181818', 'borderColor' => '#ffad55', 'borderWidth' => 1, 'borderRadius' => 8, 'fontSize' => 13, 'fontWeight' => 500];
+        $columnStyle = ['background' => '#176985', 'color' => '#ffffff', 'borderColor' => '#176985', 'borderWidth' => 1, 'borderRadius' => 6, 'fontSize' => 14, 'fontWeight' => 700];
+        $box = fn (string $id, string $text, int $x, int $y, int $width, int $height, string $region, array $style): array => compact('id', 'text', 'x', 'y', 'width', 'height', 'region', 'style') + ['type' => 'box'];
+        $connector = fn (string $from, string $to, ?array $route = null): array => array_filter([
+            'id' => "line-$from-$to", 'from' => $from, 'to' => $to, 'color' => '#f36b21', 'width' => 2, 'route' => $route,
+        ], fn ($value) => $value !== null);
+
+        $elements = [
+            $box('project-title', 'مشروع '.$project->name, 47, 45, 700, 44, 'leadership', ['background' => '#176985', 'color' => '#ffffff', 'borderColor' => '#176985', 'borderWidth' => 1, 'borderRadius' => 0, 'fontSize' => 16, 'fontWeight' => 700]),
+            $box('projects-manager', 'مدير المشاريع', 127, 115, 540, 58, 'leadership', $leadStyle),
+            $box('project-manager', 'مدير المشروع', 177, 205, 440, 52, 'leadership', $leadStyle),
+            $box('project-officer', 'مسؤول المشروع (1)', 247, 290, 300, 50, 'leadership', $cardStyle),
+            $box('right-starter', 'عنصر العمود الأيمن', 40, 390, 220, 42, 'right', $columnStyle),
+            $box('center-starter', 'عنصر العمود الأوسط', 287, 390, 220, 42, 'center', $columnStyle),
+            $box('left-starter', 'عنصر العمود الأيسر', 534, 390, 220, 42, 'left', $columnStyle),
+            $box('implementation-places', 'أماكن التنفيذ: تُحدد من مراكز المشروع', 80, 1030, 634, 38, 'free', ['background' => '#f36b21', 'color' => '#ffffff', 'borderColor' => '#f36b21', 'borderWidth' => 0, 'borderRadius' => 0, 'fontSize' => 12, 'fontWeight' => 500]),
+        ];
+
+        $connectors = [
+            $connector('projects-manager', 'project-manager'),
+            $connector('project-manager', 'project-officer'),
+            $connector('project-officer', 'right-starter', ['x' => 150, 'y' => 365]),
+            $connector('project-officer', 'center-starter', ['x' => 397, 'y' => 365]),
+            $connector('project-officer', 'left-starter', ['x' => 644, 'y' => 365]),
+        ];
+
         return [
             'version' => 1,
             'page' => ['width' => 794, 'height' => 1123, 'background' => '#ffffff'],
             'guides' => ['column_layout' => 'equal'],
-            'elements' => [[
-                'id' => 'project-title', 'type' => 'box', 'x' => 47, 'y' => 45, 'width' => 700, 'height' => 44,
-                'text' => 'مشروع '.$project->name, 'region' => 'leadership',
-                'style' => ['background' => '#176985', 'color' => '#ffffff', 'borderColor' => '#176985', 'borderWidth' => 1, 'borderRadius' => 0, 'fontSize' => 16, 'fontWeight' => 700],
-            ]],
-            'connectors' => [],
+            'elements' => $elements,
+            'connectors' => $connectors,
         ];
+    }
+
+    private function validateImportedCanvas(mixed $scene): array
+    {
+        $validator = Validator::make(['scene' => $scene], [
+            'scene' => ['required', 'array'],
+            'scene.version' => ['required', 'integer', 'in:1'],
+            'scene.page' => ['required', 'array'],
+            'scene.page.width' => ['required', 'integer', 'min:500', 'max:3000'],
+            'scene.page.height' => ['required', 'integer', 'min:700', 'max:5000'],
+            'scene.page.background' => ['required', 'regex:/^#[0-9A-Fa-f]{6}$/'],
+            'scene.guides' => ['nullable', 'array'],
+            'scene.guides.column_layout' => ['required_with:scene.guides', Rule::in(['equal', 'center-wide', 'sides-wide'])],
+            'scene.elements' => ['present', 'array', 'max:300'],
+            'scene.elements.*.id' => ['required', 'string', 'max:80', 'distinct'],
+            'scene.elements.*.type' => ['required', Rule::in(['box', 'text'])],
+            'scene.elements.*.x' => ['required', 'numeric', 'min:0', 'max:3000'],
+            'scene.elements.*.y' => ['required', 'numeric', 'min:0', 'max:5000'],
+            'scene.elements.*.width' => ['required', 'numeric', 'min:30', 'max:2000'],
+            'scene.elements.*.height' => ['required', 'numeric', 'min:20', 'max:1000'],
+            'scene.elements.*.text' => ['nullable', 'string', 'max:1000'],
+            'scene.elements.*.region' => ['nullable', Rule::in(['leadership', 'right', 'center', 'left', 'free'])],
+            'scene.elements.*.style' => ['required', 'array'],
+            'scene.elements.*.style.background' => ['required', 'regex:/^#[0-9A-Fa-f]{6}$/'],
+            'scene.elements.*.style.color' => ['required', 'regex:/^#[0-9A-Fa-f]{6}$/'],
+            'scene.elements.*.style.borderColor' => ['required', 'regex:/^#[0-9A-Fa-f]{6}$/'],
+            'scene.elements.*.style.borderWidth' => ['required', 'integer', 'min:0', 'max:10'],
+            'scene.elements.*.style.borderRadius' => ['required', 'integer', 'min:0', 'max:60'],
+            'scene.elements.*.style.fontSize' => ['required', 'integer', 'min:8', 'max:72'],
+            'scene.elements.*.style.fontWeight' => ['required', Rule::in([400, 500, 700])],
+            'scene.connectors' => ['present', 'array', 'max:500'],
+            'scene.connectors.*.id' => ['required', 'string', 'max:80', 'distinct'],
+            'scene.connectors.*.from' => ['required', 'string', 'max:80'],
+            'scene.connectors.*.to' => ['required', 'string', 'max:80'],
+            'scene.connectors.*.color' => ['required', 'regex:/^#[0-9A-Fa-f]{6}$/'],
+            'scene.connectors.*.width' => ['required', 'integer', 'min:1', 'max:8'],
+            'scene.connectors.*.route' => ['nullable', 'array'],
+            'scene.connectors.*.route.x' => ['required_with:scene.connectors.*.route', 'numeric', 'min:0', 'max:3000'],
+            'scene.connectors.*.route.y' => ['required_with:scene.connectors.*.route', 'numeric', 'min:0', 'max:5000'],
+        ]);
+        if ($validator->fails()) {
+            throw ValidationException::withMessages(['structure_file' => 'ملف Canvas غير صالح أو يحتوي على عناصر غير مكتملة.']);
+        }
+        $validated = $validator->validated()['scene'];
+        $elementIds = collect($validated['elements'])->pluck('id');
+        foreach ($validated['connectors'] as $connector) {
+            if ($connector['from'] === $connector['to'] || ! $elementIds->contains($connector['from']) || ! $elementIds->contains($connector['to'])) {
+                throw ValidationException::withMessages(['structure_file' => 'يحتوي ملف Canvas على علاقة مرتبطة بعنصر غير موجود.']);
+            }
+        }
+
+        return $validated;
     }
 
     private function canStructure(Project $project, string $action): bool
