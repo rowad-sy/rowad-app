@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>طباعة الشهادات</title>
     <link href="https://fonts.bunny.net/css?family=tajawal:400,500,700&display=swap" rel="stylesheet">
-    <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@2.0.4/dist/qrcode.min.js"></script>
+    @vite('resources/js/app.js')
     <style>
         @font-face { font-family: 'Tajawal Local'; src: url('/fonts/Tajawal-Regular.ttf') format('truetype'); font-weight: 400; }
         @font-face { font-family: 'Tajawal Local'; src: url('/fonts/Tajawal-Medium.ttf') format('truetype'); font-weight: 500; }
@@ -13,7 +13,7 @@
         @page { size: A4 landscape; margin: 0; }
         * { margin: 0; padding: 0; box-sizing: border-box; }
         body {
-            font-family: '{{ $certificates->first()?->design?->font_family ?? 'Tajawal' }}', 'Tajawal', sans-serif;
+            font-family: '{{ $certificates->first()?->snapshotValue('font_family', $certificates->first()?->design?->font_family) ?? 'Tajawal' }}', 'Tajawal', sans-serif;
             print-color-adjust: exact;
             -webkit-print-color-adjust: exact;
         }
@@ -44,6 +44,12 @@
         .no-print .btn-success { background: #198754; color: #fff; }
         .no-print .btn-primary { background: #0d6efd; color: #fff; }
         .field { position: absolute; z-index: 2; }
+        .unified-certificate-bg { position:absolute;inset:0;width:100%;height:100%;z-index:0; }
+        .field-logo img { width:100%;height:100%;object-fit:contain;display:block; }
+        .fit-text { display:flex;align-items:center;justify-content:center;overflow:hidden;white-space:nowrap;line-height:1.15; }
+        .fit-text span { display:inline-block;max-width:100%; }
+        .qr-field canvas { width:100%;height:100%;display:block; }
+        .signature-image { position:absolute;z-index:3;object-fit:contain; }
         @media print {
             .no-print { display: none !important; }
         }
@@ -51,20 +57,43 @@
 </head>
 <body>
     <div class="no-print">
-        <span style="font-weight:500;">طباعة {{ $certificates->count() }} شهادة</span>
+        <span style="font-weight:500;">{{ isset($previewToken) ? 'معاينة' : 'طباعة' }} {{ $certificates->count() }} شهادة — {{ $certificates->pluck('certificate_number')->join('، ') }}</span>
         <div style="display:flex;gap:8px;">
-            <button class="btn btn-success" onclick="window.print()"> طباعة الكل</button>
-            <button class="btn btn-primary" onclick="window.close()">إغلاق</button>
+            @if (!isset($previewToken) && $certificates->contains(fn ($certificate) => $certificate->design?->isUnified() || $certificate->snapshotValue('template_engine') === 'unified'))
+                <a class="btn btn-primary" href="{{ request()->fullUrlWithQuery(['language' => 'ar']) }}">العربية</a>
+                <a class="btn btn-primary" href="{{ request()->fullUrlWithQuery(['language' => 'en']) }}">English</a>
+                <a class="btn btn-primary" href="{{ request()->fullUrlWithQuery(['language' => 'all']) }}">اللغتان</a>
+            @endif
+            @if (isset($previewToken))
+                <form method="POST" action="{{ route('admin.students.certificates.confirm') }}">@csrf<input type="hidden" name="preview_token" value="{{ $previewToken }}"><button class="btn btn-success" onclick="return confirm('سيتم حجز الأرقام الظاهرة وتثبيت الشهادات. هل تريد المتابعة؟')">تثبيت وحجز الأرقام</button></form>
+                <a class="btn btn-primary" href="{{ route('admin.students.certificates.issue') }}">رجوع دون حجز</a>
+            @else
+                <button class="btn btn-success" onclick="window.print()"> طباعة الكل</button>
+                <button class="btn btn-primary" onclick="window.close()">إغلاق</button>
+            @endif
         </div>
     </div>
 
+    @php $pageIndex = 0; @endphp
     @foreach ($certificates as $certificate)
+        @if ($certificate->design?->isUnified() || $certificate->snapshotValue('template_engine') === 'unified')
+            @php
+                $availableLanguages = $certificate->outputLanguages();
+                $languages = isset($requestedLanguages) && is_array($requestedLanguages)
+                    ? array_values(array_intersect($availableLanguages, $requestedLanguages))
+                    : $availableLanguages;
+            @endphp
+            @foreach ($languages as $language)
+                @include('admin.students.certificates.partials.unified-page', ['pageIndex' => $pageIndex++])
+            @endforeach
+            @continue
+        @endif
         <div class="certificate-page">
-            @if ($certificate->design?->template_image)
-                <img src="{{ asset('storage/' . $certificate->design->template_image) }}" style="position:absolute;top:0;left:0;width:297mm;height:210mm;object-fit:fill;z-index:1;">
+            @if ($templateImage = $certificate->snapshotValue('template_image', $certificate->design?->template_image))
+                <img src="{{ asset('storage/' . $templateImage) }}" style="position:absolute;top:0;left:0;width:297mm;height:210mm;object-fit:fill;z-index:1;">
             @endif
 
-            @php $config = $certificate->design?->fields_config ?? []; @endphp
+            @php $config = $certificate->snapshotValue('fields_config', $certificate->design?->fields_config ?? []); @endphp
             @foreach ($config as $field)
                 @php
                     $style = '';
@@ -76,24 +105,25 @@
                     $style .= 'color: ' . ($field['color'] ?? '#000') . '; ';
                     $style .= 'text-align: ' . ($field['align'] ?? 'center') . '; ';
                     $style .= 'font-weight: ' . ($field['font_weight'] ?? '500') . '; ';
-                    $style .= 'display: flex; align-items: center; justify-content: ' . ($field['align'] === 'right' ? 'flex-end' : ($field['align'] === 'left' ? 'flex-start' : 'center')) . '; ';
+                    $align = $field['align'] ?? 'center';
+                    $style .= 'display: flex; align-items: center; justify-content: ' . ($align === 'right' ? 'flex-end' : ($align === 'left' ? 'flex-start' : 'center')) . '; ';
                 @endphp
                 <div class="field" style="{{ $style }}">
                     @switch($field['type'] ?? 'text')
                         @case('student_name')
-                            {{ $certificate->student?->first_name_ar }} {{ $certificate->student?->last_name_ar }}
+                            {{ $certificate->studentName() }}
                             @break
                         @case('student_code')
-                            {{ $certificate->student?->student_code }}
+                            {{ $certificate->snapshotValue('student_code', $certificate->student?->student_code) }}
                             @break
                         @case('course_name')
                             {{ $certificate->resolvedCourseName() }}
                             @break
                         @case('period_name')
-                            {{ $certificate->enrollment?->period?->name_ar ?? '' }}
+                            {{ $certificate->snapshotValue('period_name', $certificate->enrollment?->period?->name_ar ?? '') }}
                             @break
                         @case('center_name')
-                            {{ $certificate->student?->center?->name ?? $certificate->signatorySet?->center?->name ?? '' }}
+                            {{ $certificate->snapshotValue('center_name', $certificate->student?->center?->name ?? $certificate->signatorySet?->center?->name ?? '') }}
                             @break
                         @case('certificate_number')
                             {{ $certificate->certificate_number }}
@@ -102,28 +132,34 @@
                             {{ $certificate->issue_date?->format('Y-m-d') }}
                             @break
                         @case('instructor_name')
-                            {{ $certificate->signatorySet?->instructorSigner?->name_ar ?? '' }}
+                            {{ $certificate->signerName('instructor') }}
                             @break
                         @case('center_manager_name')
-                            {{ $certificate->signatorySet?->centerManagerSigner?->name_ar ?? '' }}
+                            {{ $certificate->signerName('center_manager') }}
                             @break
                         @case('project_manager_name')
-                            {{ $certificate->signatorySet?->projectManagerSigner?->name_ar ?? '' }}
+                            {{ $certificate->signerName('project_manager') }}
+                            @break
+                        @case('evaluation')
+                            {{ $certificate->snapshotValue('evaluation') }}
+                            @break
+                        @case('course_hours')
+                            {{ $certificate->snapshotValue('course_hours') }}
                             @break
                         @case('barcode')
-                            <canvas id="qr-{{ $certificate->id }}-{{ $field['id'] ?? $loop->index }}" style="width:100%;height:100%;"></canvas>
+                            <canvas id="qr-{{ md5($certificate->certificate_number) }}-{{ $field['id'] ?? $loop->index }}" style="width:100%;height:100%;"></canvas>
                             @break
                         @default
                             {{ $field['label'] ?? '' }}
                     @endswitch
                 </div>
             @endforeach
-            @php $sigs = $certificate->design?->signatures_config ?? []; @endphp
+            @php $sigs = $certificate->snapshotValue('signatures_config', $certificate->design?->signatures_config ?? []); @endphp
             @foreach ($sigs as $sig)
                 @php
                     $sigPath = '';
                     if (!empty($sig['dynamic'])) {
-                        $sigPath = $certificate->signatorySet?->signerFor($sig['dynamic'])?->signature_path ?? '';
+                        $sigPath = $certificate->signaturePath($sig['dynamic']);
                     } elseif (!empty($sig['image_path'])) {
                         $sigPath = $sig['image_path'];
                     }
@@ -144,31 +180,29 @@
 
     <script>
     document.addEventListener('DOMContentLoaded', function () {
+        document.querySelectorAll('.fit-text').forEach(function (box) {
+            var span = box.querySelector('span');
+            var minimum = 9;
+            while (span && span.scrollWidth > box.clientWidth && parseFloat(getComputedStyle(box).fontSize) > minimum) {
+                box.style.fontSize = (parseFloat(getComputedStyle(box).fontSize) - 0.5) + 'px';
+            }
+        });
+        document.querySelectorAll('canvas[data-qr]').forEach(function (canvas) {
+            if (!window.QRCode) return;
+            window.QRCode.toCanvas(canvas, canvas.dataset.qr, { errorCorrectionLevel: 'M', margin: 1, width: Math.max(canvas.clientWidth, canvas.clientHeight) * 2 });
+        });
         @foreach ($certificates as $certificate)
-            @php $cfg = $certificate->design?->fields_config ?? []; @endphp
+            @continue($certificate->design?->isUnified() || $certificate->snapshotValue('template_engine') === 'unified')
+            @php $cfg = $certificate->snapshotValue('fields_config', $certificate->design?->fields_config ?? []); @endphp
             @foreach ($cfg as $field)
                 @if (($field['type'] ?? '') === 'barcode')
                     (function() {
-                        var canvas = document.getElementById('qr-{{ $certificate->id }}-{{ $field['id'] ?? $loop->index }}');
-                        if (!canvas || typeof qrcode === 'undefined') return;
-                        var url = '{{ url('/verify-certificate/' . $certificate->barcode_hash) }}';
+                        var canvas = document.getElementById('qr-{{ md5($certificate->certificate_number) }}-{{ $field['id'] ?? $loop->index }}');
+                        if (!canvas || !window.QRCode) return;
+                        var url = @json(isset($previewToken) ? 'PREVIEW:'.$certificate->certificate_number : url('/verify-certificate/' . $certificate->barcode_hash));
                         var color = '{{ $field['color'] ?? '#000000' }}';
                         var px = Math.min(canvas.clientWidth || 0, canvas.clientHeight || 0) || {{ ($field['width_mm'] ?? 50) * 3.78 }};
-                        canvas.width = px * 2;
-                        canvas.height = px * 2;
-                        var qr = qrcode(0, 'M');
-                        qr.addData(url);
-                        qr.make();
-                        var ctx = canvas.getContext('2d');
-                        ctx.scale(2, 2);
-                        var cells = qr.getModuleCount();
-                        var cellSize = px / cells;
-                        for (var r = 0; r < cells; r++) {
-                            for (var c = 0; c < cells; c++) {
-                                ctx.fillStyle = qr.isDark(r, c) ? color : '#ffffff';
-                                ctx.fillRect(c * cellSize, r * cellSize, cellSize, cellSize);
-                            }
-                        }
+                        window.QRCode.toCanvas(canvas, url, { errorCorrectionLevel: 'M', margin: 1, width: px * 2, color: { dark: color, light: '#ffffff' } });
                     })();
                 @endif
             @endforeach

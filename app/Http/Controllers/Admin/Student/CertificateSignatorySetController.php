@@ -9,6 +9,7 @@ use App\Models\Admin\Student\CertificateSigner;
 use App\Models\Admin\Student\Course;
 use App\Models\Admin\Student\Period;
 use Illuminate\Http\Request;
+use Illuminate\Validation\Rule;
 
 class CertificateSignatorySetController extends Controller
 {
@@ -26,7 +27,7 @@ class CertificateSignatorySetController extends Controller
 
         $sets = CertificateSignatorySet::with(['course', 'period', 'center', 'instructorSigner', 'centerManagerSigner', 'projectManagerSigner'])
             ->withCount('certificates')
-            ->when($search, fn($q, $v) => $q->where('name', 'like', "%{$v}%"))
+            ->when($search, fn ($q, $v) => $q->where('name', 'like', "%{$v}%"))
             ->orderBy('id', 'desc')
             ->paginate($perPage)
             ->appends($request->only(['search', 'per_page']));
@@ -64,10 +65,15 @@ class CertificateSignatorySetController extends Controller
 
     public function destroy(CertificateSignatorySet $set)
     {
+        if ($set->certificates()->exists()) {
+            return redirect()->route('admin.students.certificates.signatory-sets.index')
+                ->with('error', 'لا يمكن حذف مجموعة استُخدمت في شهادات مصدرة.');
+        }
+
         $set->delete();
 
         return redirect()->route('admin.students.certificates.signatory-sets.index')
-            ->with('success', 'تم حذف مجموعة التوقيعات. الشهادات المرتبطة بها فقدت الموقعين فقط.');
+            ->with('success', 'تم حذف مجموعة التوقيعات.');
     }
 
     protected function formData(): array
@@ -91,9 +97,9 @@ class CertificateSignatorySetController extends Controller
             'course_id' => 'nullable|exists:courses,id',
             'period_id' => 'nullable|exists:periods,id',
             'center_id' => 'nullable|exists:centers,id',
-            'instructor_signer_id' => 'nullable|exists:certificate_signers,id',
-            'center_manager_signer_id' => 'nullable|exists:certificate_signers,id',
-            'project_manager_signer_id' => 'nullable|exists:certificate_signers,id',
+            'instructor_signer_id' => ['nullable', Rule::exists('certificate_signers', 'id')->where('role', 'instructor')],
+            'center_manager_signer_id' => ['nullable', Rule::exists('certificate_signers', 'id')->where('role', 'center_manager')],
+            'project_manager_signer_id' => ['nullable', Rule::exists('certificate_signers', 'id')->where('role', 'project_manager')],
         ]);
 
         return $validated;

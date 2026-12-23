@@ -6,6 +6,7 @@ use App\Imports\Students\StudentFullImport;
 use App\Models\Admin\Student\Course;
 use App\Models\Admin\Student\Period;
 use App\Models\Admin\Student\StudentEnrollment;
+use App\Models\Admin\Student\CertificateSigner;
 use Carbon\Carbon;
 use Illuminate\Support\Collection;
 use Maatwebsite\Excel\Concerns\ToCollection;
@@ -48,8 +49,24 @@ class EnrollmentsSheetImport implements ToCollection, WithHeadingRow, WithTitle
             if (! $course) {
                 continue;
             }
+            $courseUpdates = [];
+            if (! empty($row['course_name_en'])) {
+                $courseUpdates['name_en'] = trim((string) $row['course_name_en']);
+            }
+            if (is_numeric($row['training_hours'] ?? null) && (int) $row['training_hours'] > 0) {
+                $courseUpdates['training_hours'] = (int) $row['training_hours'];
+            }
+            if ($courseUpdates) {
+                $course->update($courseUpdates);
+            }
 
             $signatorySetId = $this->parent->resolveSetId($row['signatory_set_name'] ?? null);
+            $instructorCode = trim((string) ($row['instructor_signer_code'] ?? ''));
+            $instructorId = $instructorCode === '' ? null : CertificateSigner::role('instructor')
+                ->where('code', $instructorCode)->value('id');
+            if (! $instructorId && preg_match('/^SGN-(\d+)$/', $instructorCode, $match)) {
+                $instructorId = CertificateSigner::role('instructor')->whereKey((int) $match[1])->value('id');
+            }
 
             $enrollment = StudentEnrollment::where('student_id', $this->parent->studentMap[$studentCode])
                 ->where('course_id', $course?->id)
@@ -58,8 +75,15 @@ class EnrollmentsSheetImport implements ToCollection, WithHeadingRow, WithTitle
 
             if ($enrollment) {
                 // Re-imports can add/fix the signatory mapping without duplicating enrollment.
+                $updates = [];
                 if ($signatorySetId && $enrollment->signatory_set_id !== $signatorySetId) {
-                    $enrollment->update(['signatory_set_id' => $signatorySetId]);
+                    $updates['signatory_set_id'] = $signatorySetId;
+                }
+                if ($instructorId && $enrollment->instructor_signer_id !== $instructorId) {
+                    $updates['instructor_signer_id'] = $instructorId;
+                }
+                if ($updates) {
+                    $enrollment->update($updates);
                 }
             } else {
                 StudentEnrollment::create([
@@ -67,6 +91,7 @@ class EnrollmentsSheetImport implements ToCollection, WithHeadingRow, WithTitle
                     'course_id' => $course?->id,
                     'period_id' => $period?->id,
                     'signatory_set_id' => $signatorySetId,
+                    'instructor_signer_id' => $instructorId,
                     'enrollment_date' => $this->resolveDate($row['enrollment_date'] ?? null, $period),
                     'status' => $row['status'] ?? 'enrolled',
                     'grade' => $row['grade'] ?? null,

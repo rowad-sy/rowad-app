@@ -69,6 +69,11 @@
                    value="{{ old('duration', $course->duration ?? '') }}" min="1">
             @error('duration') <div class="invalid-feedback">{{ $message }}</div> @enderror
         </div>
+        <div class="col-md-3">
+            <label class="form-label">عدد الساعات التدريبية</label>
+            <input type="number" name="training_hours" class="form-control @error('training_hours') is-invalid @enderror" value="{{ old('training_hours', $course->training_hours ?? '') }}" min="1">
+            @error('training_hours') <div class="invalid-feedback">{{ $message }}</div> @enderror
+        </div>
 
         <div class="col-md-9">
             <label class="form-label">الوصف</label>

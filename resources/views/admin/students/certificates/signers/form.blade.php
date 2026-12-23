@@ -21,6 +21,12 @@
             @error('name_ar') <div class="invalid-feedback">{{ $message }}</div> @enderror
         </div>
 
+        <div class="col-md-4">
+            <label class="form-label">الاسم بالإنكليزية <span class="text-muted">(اختياري)</span></label>
+            <input type="text" name="name_en" dir="ltr" class="form-control @error('name_en') is-invalid @enderror" value="{{ old('name_en', $signer->name_en ?? '') }}">
+            @error('name_en') <div class="invalid-feedback">{{ $message }}</div> @enderror
+        </div>
+
         <div class="col-md-3">
             <label class="form-label">الدور <span class="text-danger">*</span></label>
             <select name="role" class="form-select @error('role') is-invalid @enderror" required>

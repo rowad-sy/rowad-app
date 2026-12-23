@@ -22,32 +22,42 @@ class CertificateNumberSequence extends Model
 
     public static function nextNumber(int $year): string
     {
+        static::query()->insertOrIgnore([
+            'year' => $year,
+            'last_number' => 0,
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+
         $sequence = static::where('year', $year)->lockForUpdate()->first();
-
-        if (!$sequence) {
-            $sequence = static::create([
-                'year' => $year,
-                'last_number' => 0,
-            ]);
-        }
-
-        $num = $sequence->fresh()->last_number;
-
-        // Check for cancelled certificate numbers to reuse
-        $cancelled = \App\Models\Admin\Student\Certificate::where('cancelled_at', '!=', null)
-            ->where('certificate_number', 'like', $year . '-%')
-            ->orderBy('certificate_number')
-            ->first();
-
-        if ($cancelled) {
-            $num = $cancelled->certificate_number;
-            $cancelled->forceDelete();
-            return $num;
-        }
 
         $sequence->increment('last_number');
         $num = $sequence->fresh()->last_number;
 
-        return $year . '-' . str_pad($num, 5, '0', STR_PAD_LEFT);
+        return $year.'-'.str_pad($num, 5, '0', STR_PAD_LEFT);
+    }
+
+    public static function currentNumber(int $year): int
+    {
+        return (int) static::where('year', $year)->value('last_number');
+    }
+
+    public static function reserveRange(int $year, int $count, int $expectedLastNumber): array
+    {
+        static::query()->insertOrIgnore([
+            'year' => $year, 'last_number' => 0, 'created_at' => now(), 'updated_at' => now(),
+        ]);
+
+        $sequence = static::where('year', $year)->lockForUpdate()->firstOrFail();
+        if ($sequence->last_number !== $expectedLastNumber) {
+            throw new \RuntimeException('تغيّر تسلسل أرقام الشهادات منذ المعاينة. أعد المعاينة للحصول على أرقام حديثة.');
+        }
+
+        $numbers = collect(range(1, $count))
+            ->map(fn (int $offset) => $year.'-'.str_pad($expectedLastNumber + $offset, 5, '0', STR_PAD_LEFT))
+            ->all();
+        $sequence->update(['last_number' => $expectedLastNumber + $count]);
+
+        return $numbers;
     }
 }

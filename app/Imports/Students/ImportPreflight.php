@@ -94,7 +94,9 @@ class ImportPreflight
         $roleLabels = array_flip(CertificateSigner::ROLES);
         $bad = [];
         foreach ($signerRows as $r) {
-            $role = trim((string) ($r[2] ?? ''));
+            $roleAtC = trim((string) ($r[2] ?? ''));
+            $roleAtD = trim((string) ($r[3] ?? ''));
+            $role = in_array($roleAtC, $validRoles, true) || isset($roleLabels[$roleAtC]) ? $roleAtC : $roleAtD;
             if ($role !== '' && ! in_array($role, $validRoles, true) && ! isset($roleLabels[$role])) {
                 $bad[] = $role;
             }

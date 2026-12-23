@@ -14,7 +14,7 @@ class SignersSheet extends BaseSheetExport
     public function headings(): array
     {
         return [
-            'signer_code', 'name_ar', 'role',
+            'signer_code', 'name_ar', 'name_en', 'role',
         ];
     }
 
@@ -23,6 +23,7 @@ class SignersSheet extends BaseSheetExport
         return [
             $row->importCode(),
             $row->name_ar,
+            $row->name_en,
             $row->role,
         ];
     }

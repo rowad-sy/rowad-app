@@ -59,6 +59,9 @@
                                     @if ($course->duration)
                                         <span class="ms-1">{{ $course->duration }} يوم</span>
                                     @endif
+                                    @if ($course->training_hours)
+                                        <span class="ms-1">{{ $course->training_hours }} ساعة</span>
+                                    @endif
                                 </div>
                             </div>
                         </div>

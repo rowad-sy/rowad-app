@@ -65,6 +65,7 @@ class StudentsSheetImport implements ToCollection, WithHeadingRow, WithTitle
             'first_name_en' => $row['first_name_en'] ?? null,
             'last_name_en' => $row['last_name_en'] ?? null,
             'father_name' => $row['father_name'] ?? null,
+            'father_name_en' => $row['father_name_en'] ?? null,
             'mother_name' => $row['mother_name'] ?? null,
             'gender' => $row['gender'] ?? 'male',
             'birth_date' => $this->parseDate($row['birth_date'] ?? null),

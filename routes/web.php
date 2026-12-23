@@ -394,6 +394,8 @@ Route::middleware(['auth', 'verified', 'active', 'password_changed'])->group(fun
         Route::delete('students/certificates/designs/{id}', [CertificateController::class, 'destroyDesign'])->name('students.certificates.designs.destroy');
         Route::get('students/certificates/issue', [CertificateController::class, 'issue'])->name('students.certificates.issue');
         Route::post('students/certificates/generate', [CertificateController::class, 'generateCertificates'])->name('students.certificates.generate');
+        Route::post('students/certificates/confirm', [CertificateController::class, 'confirmCertificates'])->name('students.certificates.confirm');
+        Route::post('students/certificates/settings', [CertificateController::class, 'updateSettings'])->name('students.certificates.settings.update');
         Route::get('students/certificates/{id}/preview', [CertificateController::class, 'preview'])->name('students.certificates.preview');
         Route::post('students/certificates/{id}/cancel', [CertificateController::class, 'cancel'])->name('students.certificates.cancel');
         Route::get('students/certificates/print-batch', [CertificateController::class, 'printBatch'])->name('students.certificates.print-batch');

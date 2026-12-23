@@ -126,27 +126,32 @@
                 </div>
 
         <div class="col-md-3">
-                    <label class="form-label" for="f-first_name_en">الاسم بالإنجليزية</label>
+                    <label class="form-label" for="f-first_name_en">الاسم بالإنجليزية <span class="text-muted">(اختياري)</span></label>
                     <input id="f-first_name_en" type="text" name="first_name_en" class="form-control @error('first_name_en') is-invalid @enderror"
                            value="{{ old('first_name_en', $student->first_name_en ?? '') }}" placeholder="First Name" dir="ltr">
                     @error('first_name_en') <div class="invalid-feedback d-block">{{ $message }}</div> @enderror
                 </div>
                 <div class="col-md-3">
-                    <label class="form-label" for="f-last_name_en">اللقب بالإنجليزية</label>
+                    <label class="form-label" for="f-last_name_en">اللقب بالإنجليزية <span class="text-muted">(اختياري)</span></label>
                     <input id="f-last_name_en" type="text" name="last_name_en" class="form-control @error('last_name_en') is-invalid @enderror"
                            value="{{ old('last_name_en', $student->last_name_en ?? '') }}" placeholder="Last Name" dir="ltr">
                     @error('last_name_en') <div class="invalid-feedback d-block">{{ $message }}</div> @enderror
                 </div>
 
         <div class="col-md-3">
-            <label class="form-label" for="f-father_name">اسم الأب</label>
+            <label class="form-label" for="f-father_name">اسم الأب <span class="text-muted">(اختياري)</span></label>
             <input id="f-father_name" type="text" name="father_name" class="form-control @error('father_name') is-invalid @enderror"
                    value="{{ old('father_name', $student->father_name ?? '') }}">
             @error('father_name') <div class="invalid-feedback d-block">{{ $message }}</div> @enderror
         </div>
+        <div class="col-md-3">
+            <label class="form-label" for="f-father_name_en">اسم الأب بالإنكليزية <span class="text-muted">(اختياري)</span></label>
+            <input id="f-father_name_en" type="text" name="father_name_en" class="form-control @error('father_name_en') is-invalid @enderror" value="{{ old('father_name_en', $student->father_name_en ?? '') }}" dir="ltr">
+            @error('father_name_en') <div class="invalid-feedback d-block">{{ $message }}</div> @enderror
+        </div>
 
         <div class="col-md-3">
-            <label class="form-label" for="f-mother_name">اسم الأم</label>
+            <label class="form-label" for="f-mother_name">اسم الأم <span class="text-muted">(اختياري)</span></label>
             <input id="f-mother_name" type="text" name="mother_name" class="form-control @error('mother_name') is-invalid @enderror"
                    value="{{ old('mother_name', $student->mother_name ?? '') }}">
             @error('mother_name') <div class="invalid-feedback d-block">{{ $message }}</div> @enderror
@@ -189,21 +194,21 @@
         <legend class="section-title"><i class="bi bi-telephone" aria-hidden="true"></i> التواصل والعنوان</legend>
         <div class="row g-3">
         <div class="col-md-3">
-            <label class="form-label" for="f-phone">الهاتف</label>
+            <label class="form-label" for="f-phone">الهاتف <span class="text-muted">(اختياري)</span></label>
             <input id="f-phone" type="text" name="phone" class="form-control @error('phone') is-invalid @enderror"
                    value="{{ old('phone', $student->phone ?? '') }}" dir="ltr">
             @error('phone') <div class="invalid-feedback d-block">{{ $message }}</div> @enderror
         </div>
 
         <div class="col-md-3">
-            <label class="form-label" for="f-email">البريد الإلكتروني</label>
+            <label class="form-label" for="f-email">البريد الإلكتروني <span class="text-muted">(اختياري)</span></label>
             <input id="f-email" type="email" name="email" class="form-control @error('email') is-invalid @enderror"
                    value="{{ old('email', $student->email ?? '') }}" dir="ltr">
             @error('email') <div class="invalid-feedback d-block">{{ $message }}</div> @enderror
         </div>
 
         <div class="col-md-6">
-            <label class="form-label" for="f-address">العنوان</label>
+            <label class="form-label" for="f-address">العنوان <span class="text-muted">(اختياري)</span></label>
             <textarea id="f-address" name="address" rows="2" class="form-control @error('address') is-invalid @enderror">{{ old('address', $student->address ?? '') }}</textarea>
             @error('address') <div class="invalid-feedback d-block">{{ $message }}</div> @enderror
         </div>
@@ -281,7 +286,7 @@
             $enrollRows = old('enrollments');
         } elseif (isset($student)) {
             foreach ($student->enrollments as $i => $e) {
-                $enrollRows[$i] = ['course_id' => $e->course_id, 'period_id' => $e->period_id, 'enrollment_date' => $e->enrollment_date?->format('Y-m-d'), 'status' => $e->status, 'grade' => $e->grade];
+                $enrollRows[$i] = ['course_id' => $e->course_id, 'period_id' => $e->period_id, 'enrollment_date' => $e->enrollment_date?->format('Y-m-d'), 'status' => $e->status, 'grade' => $e->grade, 'instructor_signer_id' => $e->instructor_signer_id];
             }
         }
         $enrollIdx = $enrollRows ? (max(array_map('intval', array_keys($enrollRows))) + 1) : 0;
@@ -303,6 +308,7 @@
                         <th style="min-width:140px">تاريخ التسجيل</th>
                         <th style="min-width:110px">الحالة</th>
                         <th style="min-width:90px">الدرجة</th>
+                        <th style="min-width:160px">المدرب</th>
                         <th><span class="visually-hidden">إجراءات</span></th>
                     </tr>
                 </thead>
@@ -311,7 +317,7 @@
                         @include('admin.students._enrollment_row', ['idx' => $enrollI, 'row' => $enrollRow])
                     @endforeach
                     <tr class="no-enrollments-row {{ $enrollRows ? 'd-none' : '' }}">
-                        <td colspan="6">
+                        <td colspan="7">
                             <x-empty-state icon="bi-inbox" title="لا توجد تسجيلات" hint="أضف تسجيلًا جديدًا عند الحاجة." />
                         </td>
                     </tr>
@@ -512,8 +518,6 @@ function searchExistingStudent() {
 }
 </script>
 @endpush
-
-
 
 
 

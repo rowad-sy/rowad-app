@@ -167,13 +167,17 @@ it('uses each selected student enrollment signatory set when issuing mixed-cours
 
     $response = $this->post(route('admin.students.certificates.generate'), [
         'design_id' => $this->design->id,
+        'scope' => 'students',
         'student_ids' => $students->pluck('id')->all(),
         'course_id' => null,
         'period_id' => null,
         'signatory_set_id' => null,
     ]);
 
-    $response->assertSessionHas('success');
+    $response->assertOk();
+    $token = array_key_last(session('certificate_previews'));
+    $this->post(route('admin.students.certificates.confirm'), ['preview_token' => $token])
+        ->assertSessionHas('success');
     expect(Certificate::whereIn('student_id', $students->pluck('id'))->count())->toBe(2);
 
     foreach ($students as $index => $student) {

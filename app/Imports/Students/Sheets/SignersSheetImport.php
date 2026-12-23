@@ -57,6 +57,7 @@ class SignersSheetImport implements ToCollection, WithHeadingRow, WithTitle
                 array_filter([
                     'code' => $code !== '' ? $code : ($signer?->code),
                     'name_ar' => $name,
+                    'name_en' => trim((string) ($row['name_en'] ?? '')) ?: ($signer?->name_en),
                     'role' => $role,
                 ], fn($v) => $v !== null)
             );

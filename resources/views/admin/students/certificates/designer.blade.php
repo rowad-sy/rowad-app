@@ -23,6 +23,7 @@
     border-radius: 4px;
     overflow: hidden;
 }
+.unified-certificate-bg { position:absolute; inset:0; width:100%; height:100%; z-index:0; pointer-events:none; }
 
 .designer-canvas .canvas-field,
 .designer-canvas .canvas-sig {
@@ -41,6 +42,8 @@
     min-height: 16px;
     z-index: 2;
 }
+.designer-canvas .canvas-field.field-logo { padding: 0; }
+.designer-canvas .canvas-field.field-logo img { width: 100%; height: 100%; object-fit: contain; pointer-events: none; }
 .designer-canvas .canvas-sig {
     z-index: 3;
 }
@@ -100,10 +103,20 @@
 
     <input type="hidden" name="fields_config" id="fieldsConfig">
     <input type="hidden" name="signatures_config" id="signaturesConfig">
+    <input type="hidden" name="engine" value="{{ $design->engine ?? $engine ?? 'legacy' }}">
     @foreach ((array)($studentIds ?? []) as $sid)
         <input type="hidden" name="student_ids[]" value="{{ $sid }}">
     @endforeach
     <input type="hidden" name="course_id" value="{{ $courseId ?? '' }}">
+
+    <div class="row g-2 mb-3">
+        <div class="col-md-4"><label class="form-label">نوع التصميم</label><input class="form-control" value="{{ ($design->engine ?? $engine ?? 'legacy') === 'unified' ? 'قالب موحّد HTML/SVG' : 'تصميم بصورة خلفية' }}" readonly></div>
+        @if (($design->engine ?? $engine ?? 'legacy') === 'unified')
+            <input type="hidden" name="language" value="bi">
+        @else
+            <div class="col-md-4"><label class="form-label">لغة التصميم</label><select name="language" class="form-select" required><option value="ar" @selected(old('language', $design->language ?? 'ar') === 'ar')>العربية</option><option value="en" @selected(old('language', $design->language ?? 'ar') === 'en')>English</option></select></div>
+        @endif
+    </div>
 
     <div class="designer-layout">
         {{-- Sidebar --}}
@@ -113,13 +126,19 @@
                 ['type' => 'student_name', 'icon' => 'bi-person', 'label' => 'اسم الطالب'],
                 ['type' => 'student_code', 'icon' => 'bi-upc-scan', 'label' => 'كود الطالب'],
                 ['type' => 'course_name', 'icon' => 'bi-book', 'label' => 'اسم المقرر'],
+                ['type' => 'project_name', 'icon' => 'bi-diagram-3', 'label' => 'اسم المشروع'],
+                ['type' => 'course_dates', 'icon' => 'bi-calendar-range', 'label' => 'تاريخا الدورة'],
+                ['type' => 'center_sentence', 'icon' => 'bi-geo-alt', 'label' => 'عبارة المركز'],
                 ['type' => 'period_name', 'icon' => 'bi-calendar-range', 'label' => 'الفترة'],
                 ['type' => 'center_name', 'icon' => 'bi-geo-alt', 'label' => 'اسم المركز'],
                 ['type' => 'certificate_number', 'icon' => 'bi-hash', 'label' => 'رقم الشهادة'],
                 ['type' => 'issue_date', 'icon' => 'bi-calendar', 'label' => 'تاريخ الإصدار'],
                 ['type' => 'instructor_name', 'icon' => 'bi-person-video3', 'label' => 'اسم المدرب'],
-                ['type' => 'center_manager_name', 'icon' => 'bi-building', 'label' => 'اسم مدير المركز'],
-                ['type' => 'project_manager_name', 'icon' => 'bi-kanban', 'label' => 'اسم مسؤول المشروع'],
+                ['type' => 'center_manager_name', 'icon' => 'bi-building', 'label' => 'اسم مدير المكتب'],
+                ['type' => 'project_manager_name', 'icon' => 'bi-kanban', 'label' => 'اسم مدير المشروع'],
+                ['type' => 'evaluation', 'icon' => 'bi-patch-check', 'label' => 'التقييم'],
+                ['type' => 'course_hours', 'icon' => 'bi-clock', 'label' => 'ساعات الدورة'],
+                ['type' => 'logo', 'icon' => 'bi-image', 'label' => 'الشعار'],
                 ['type' => 'barcode', 'icon' => 'bi-upc-scan', 'label' => 'باركود'],
                 ['type' => 'text', 'icon' => 'bi-font', 'label' => 'نص حر'],
             ] as $ft)
@@ -129,6 +148,7 @@
                 </div>
             @endforeach
 
+            @if (($design->engine ?? $engine ?? 'legacy') !== 'unified')
             <hr>
             <div class="p-2 border-bottom"><strong>الخلفية</strong></div>
             <div class="mb-2">
@@ -140,6 +160,9 @@
                 <label class="small">
                     <input type="checkbox" name="remove_template" value="1"> إزالة الخلفية
                 </label>
+            @endif
+            @else
+                <div class="alert alert-info py-2 small">الخلفية والشعار ثابتان في القالب الموحّد. يمكنك تحريك الحقول وحذف الحقول الاختيارية.</div>
             @endif
 
             <hr>
@@ -166,10 +189,10 @@
                     <i class="bi bi-person-video3 me-1"></i> توقيع المدرب
                 </button>
                 <button type="button" class="btn btn-sm btn-outline-success w-100 mb-1" onclick="addDynamicSignature('center_manager')">
-                    <i class="bi bi-building me-1"></i> توقيع مدير المركز
+                    <i class="bi bi-building me-1"></i> توقيع مدير المكتب
                 </button>
                 <button type="button" class="btn btn-sm btn-outline-success w-100" onclick="addDynamicSignature('project_manager')">
-                    <i class="bi bi-kanban me-1"></i> توقيع مسؤول المشروع
+                    <i class="bi bi-kanban me-1"></i> توقيع مدير المشروع
                 </button>
             </div>
             <div id="signaturesList"></div>
@@ -178,6 +201,9 @@
         {{-- Canvas --}}
         <div class="designer-canvas-wrap">
             <div class="designer-canvas" id="canvas" onclick="deselectAll(event)">
+                @if (($design->engine ?? $engine ?? 'legacy') === 'unified')
+                    @include('admin.students.certificates.partials.unified-background')
+                @endif
                 @if (isset($design) && $design->template_image)
                     <img src="{{ asset('storage/' . $design->template_image) }}" style="position:absolute;top:0;left:0;width:100%;height:100%;object-fit:fill;pointer-events:none;z-index:1;">
                 @endif
@@ -248,15 +274,21 @@ let resizeHandle = null;
 let resizeStartX, resizeStartY, resizeStartW, resizeStartH;
 const CANVAS_W_MM = 297;
 const CANVAS_H_MM = 210;
-const DYNAMIC_SIG_LABELS = { instructor: 'توقيع المدرب', center_manager: 'توقيع مدير المركز', project_manager: 'توقيع مسؤول المشروع' };
+const DYNAMIC_SIG_LABELS = { instructor: 'توقيع المدرب', center_manager: 'توقيع مدير المكتب', project_manager: 'توقيع مدير المشروع' };
 
 /*LOAD*/
 @if (isset($design) && $design->fields_config)
     fields = @json($design->fields_config);
     nextId = fields.reduce((max, f) => Math.max(max, (f.id || 0) + 1), 1);
+@elseif (!empty($defaultFields))
+    fields = @json($defaultFields);
+    nextId = fields.reduce((max, f) => Math.max(max, (f.id || 0) + 1), 1);
 @endif
 @if (isset($design) && $design->signatures_config)
     signatures = @json($design->signatures_config);
+    nextSigId = signatures.reduce((max, s) => Math.max(max, (s.id || 0) + 1), 1);
+@elseif (!empty($defaultSignatures))
+    signatures = @json($defaultSignatures);
     nextSigId = signatures.reduce((max, s) => Math.max(max, (s.id || 0) + 1), 1);
 @endif
 document.addEventListener('DOMContentLoaded', () => { renderFields(); renderSignatures(); renderSignaturesList(); });
@@ -288,11 +320,13 @@ function deleteSelected() {
 
 /*FIELDS*/
 function addField(type) {
+    const isSquare = type === 'barcode';
+    const isLogo = type === 'logo';
     const field = {
-        id: nextId++, type: type, label: type === 'text' ? 'نص' : '',
+        id: nextId++, type: type, label: type === 'text' ? 'نص' : '', label_ar: type === 'text' ? 'نص' : '', label_en: type === 'text' ? 'Text' : '',
         x_mm: 20 + (fields.length * 5) % 100, y_mm: 20 + (fields.length * 8) % 150,
-        width_mm: type === 'barcode' ? 30 : 50, height_mm: type === 'barcode' ? 30 : 10,
-        font_size: type === 'barcode' ? 10 : 18, font_weight: type === 'barcode' ? 400 : 700,
+        width_mm: isSquare ? 30 : (isLogo ? 39 : 50), height_mm: isSquare ? 30 : (isLogo ? 24 : 10),
+        font_size: isSquare || isLogo ? 10 : 18, font_weight: isSquare || isLogo ? 400 : 700,
         color: '#000000', align: 'center',
     };
     fields.push(field);
@@ -307,7 +341,7 @@ function renderFields() {
     canvas.querySelectorAll('.canvas-field').forEach(el => el.remove());
     fields.forEach(f => {
         const el = document.createElement('div');
-        el.className = 'canvas-field' + (selectedType === 'field' && selectedId === f.id ? ' selected' : '');
+        el.className = 'canvas-field' + (f.type === 'logo' ? ' field-logo' : '') + (selectedType === 'field' && selectedId === f.id ? ' selected' : '');
         el.dataset.fieldId = f.id;
         el.style.top = (f.y_mm * pxY) + 'px';
         el.style.left = (f.x_mm * pxX) + 'px';
@@ -318,10 +352,11 @@ function renderFields() {
         el.style.color = f.color;
         el.style.justifyContent = f.align === 'right' ? 'flex-end' : (f.align === 'left' ? 'flex-start' : 'center');
         const content = document.createElement('span');
-        if (f.type === 'text') { content.textContent = f.label || 'نص'; }
+        if (f.type === 'text') { content.textContent = f.label_ar || f.label || 'نص'; }
+        else if (f.type === 'logo') { content.innerHTML = '<img src="{{ asset('branding/logo.png') }}" alt="الشعار">'; }
         else if (f.type === 'barcode') { content.innerHTML = '<span style="opacity:0.6;font-size:8pt;">||||||||||||||||</span>'; }
         else {
-            const labels = { student_name: 'اسم الطالب', student_code: 'STU00000', course_name: 'اسم المقرر', period_name: 'اسم الفترة', center_name: 'اسم المركز', certificate_number: '2026-00001', issue_date: '2026-01-01', instructor_name: 'اسم المدرب', center_manager_name: 'اسم مدير المركز', project_manager_name: 'اسم مسؤول المشروع' };
+            const labels = { student_name: 'اسم الطالب', student_code: 'STU00000', course_name: 'اسم المقرر', project_name: 'اسم المشروع', course_dates: 'من تاريخ ... إلى تاريخ ...', center_sentence: 'في مركز المؤسسة في مدينة ...', period_name: 'اسم الفترة', center_name: 'اسم المركز', certificate_number: '2026-00001', issue_date: '2026-01-01', instructor_name: 'اسم المدرب', center_manager_name: 'اسم مدير المكتب', project_manager_name: 'اسم مدير المشروع', evaluation: 'التقدير: جيد', course_hours: 'عدد الساعات: 60', logo: 'الشعار' };
             content.textContent = labels[f.type] || f.type;
         }
         el.appendChild(content);
@@ -561,9 +596,12 @@ function showProps(type, id) {
     }
     const f = fields.find(x => x.id === id);
     if (!f) return;
-    const labels = { student_name: 'اسم الطالب', student_code: 'كود الطالب', course_name: 'المقرر', period_name: 'الفترة', center_name: 'المركز', certificate_number: 'رقم الشهادة', issue_date: 'تاريخ الإصدار', instructor_name: 'اسم المدرب', center_manager_name: 'اسم مدير المركز', project_manager_name: 'اسم مسؤول المشروع', barcode: 'باركود', text: 'نص حر' };
+    const labels = { student_name: 'اسم الطالب', student_code: 'كود الطالب', course_name: 'المقرر', project_name: 'المشروع', course_dates: 'تاريخا الدورة', center_sentence: 'عبارة المركز', period_name: 'الفترة', center_name: 'المركز', certificate_number: 'رقم الشهادة', issue_date: 'تاريخ الإصدار', instructor_name: 'اسم المدرب', center_manager_name: 'اسم مدير المكتب', project_manager_name: 'اسم مدير المشروع', evaluation: 'التقييم', course_hours: 'ساعات الدورة', logo: 'الشعار', barcode: 'باركود', text: 'نص حر' };
     let html = '<div class="prop-group"><label>النوع</label><input value="' + (labels[f.type] || f.type) + '" readonly style="background:#f1f5f9;"></div>';
-    if (f.type === 'text') html += '<div class="prop-group"><label>النص</label><input value="' + (f.label || '') + '" onchange="updateProp(' + id + ',\'label\',this.value)"></div>';
+    if (f.type === 'text') {
+        html += '<div class="prop-group"><label>النص العربي</label><input value="' + (f.label_ar || f.label || '') + '" onchange="updateProp(' + id + ',\'label_ar\',this.value)"></div>';
+        html += '<div class="prop-group"><label>النص الإنكليزي</label><input value="' + (f.label_en || f.label || '') + '" onchange="updateProp(' + id + ',\'label_en\',this.value)"></div>';
+    }
     html += '<div class="prop-group"><label>الموقع X (مم)</label><input type="number" value="' + f.x_mm + '" step="1" onchange="updateProp(' + id + ',\'x_mm\',parseFloat(this.value)||0)"></div>';
     html += '<div class="prop-group"><label>الموقع Y (مم)</label><input type="number" value="' + f.y_mm + '" step="1" onchange="updateProp(' + id + ',\'y_mm\',parseFloat(this.value)||0)"></div>';
     if (f.type === 'barcode') {
@@ -572,7 +610,8 @@ function showProps(type, id) {
         html += '<div class="prop-group"><label>العرض (مم)</label><input type="number" value="' + f.width_mm + '" step="1" min="10" onchange="updateProp(' + id + ',\'width_mm\',parseFloat(this.value)||10)"></div>';
         html += '<div class="prop-group"><label>الارتفاع (مم)</label><input type="number" value="' + f.height_mm + '" step="1" min="5" onchange="updateProp(' + id + ',\'height_mm\',parseFloat(this.value)||5)"></div>';
     }
-    html += '<div class="prop-group"><label>حجم الخط (pt)</label><input type="number" value="' + f.font_size + '" step="1" min="6" max="72" onchange="updateProp(' + id + ',\'font_size\',parseFloat(this.value)||12)"></div>';
+    if (f.type !== 'logo') html += '<div class="prop-group"><label>حجم الخط (pt)</label><input type="number" value="' + f.font_size + '" step="1" min="6" max="72" onchange="updateProp(' + id + ',\'font_size\',parseFloat(this.value)||12)"></div>';
+    if (f.type !== 'logo') {
     html += '<div class="prop-group"><label>وزن الخط</label><select onchange="updateProp(' + id + ',\'font_weight\',this.value)">'
         + '<option value="400"' + (f.font_weight == 400 ? ' selected' : '') + '>عادي</option>'
         + '<option value="500"' + (f.font_weight == 500 ? ' selected' : '') + '>متوسط</option>'
@@ -584,6 +623,7 @@ function showProps(type, id) {
         + '<option value="right"' + (f.align == 'right' ? ' selected' : '') + '>يمين</option>'
         + '<option value="left"' + (f.align == 'left' ? ' selected' : '') + '>يسار</option>'
         + '</select></div>';
+    }
     panel.innerHTML = html;
 }
 

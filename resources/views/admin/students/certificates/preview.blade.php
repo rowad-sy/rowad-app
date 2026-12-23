@@ -13,7 +13,7 @@
         @page { size: A4 landscape; margin: 0; }
         * { margin: 0; padding: 0; box-sizing: border-box; }
         body {
-            font-family: '{{ $certificate->design?->font_family ?? 'Tajawal' }}', 'Tajawal', sans-serif;
+            font-family: '{{ $certificate->snapshotValue('font_family', $certificate->design?->font_family) ?? 'Tajawal' }}', 'Tajawal', sans-serif;
             width: 297mm;
             height: 210mm;
             position: relative;
@@ -60,11 +60,11 @@
     </div>
 
     <div class="certificate-wrapper" id="certificate">
-        @if ($certificate->design?->template_image)
-            <img src="{{ asset('storage/' . $certificate->design->template_image) }}" style="position:absolute;top:0;left:0;width:297mm;height:210mm;object-fit:fill;z-index:1;">
+        @if ($templateImage = $certificate->snapshotValue('template_image', $certificate->design?->template_image))
+            <img src="{{ asset('storage/' . $templateImage) }}" style="position:absolute;top:0;left:0;width:297mm;height:210mm;object-fit:fill;z-index:1;">
         @endif
 
-        @php $config = $certificate->design?->fields_config ?? []; @endphp
+        @php $config = $certificate->snapshotValue('fields_config', $certificate->design?->fields_config ?? []); @endphp
         @foreach ($config as $field)
             @php
                 $style = '';
@@ -76,24 +76,25 @@
                 $style .= 'color: ' . ($field['color'] ?? '#000') . '; ';
                 $style .= 'text-align: ' . ($field['align'] ?? 'center') . '; ';
                 $style .= 'font-weight: ' . ($field['font_weight'] ?? '500') . '; ';
-                $style .= 'display: flex; align-items: center; justify-content: ' . ($field['align'] === 'right' ? 'flex-end' : ($field['align'] === 'left' ? 'flex-start' : 'center')) . '; ';
+                $align = $field['align'] ?? 'center';
+                $style .= 'display: flex; align-items: center; justify-content: ' . ($align === 'right' ? 'flex-end' : ($align === 'left' ? 'flex-start' : 'center')) . '; ';
             @endphp
             <div class="field" style="{{ $style }}">
                 @switch($field['type'] ?? 'text')
                     @case('student_name')
-                        {{ $certificate->student?->first_name_ar }} {{ $certificate->student?->last_name_ar }}
+                        {{ $certificate->studentName() }}
                         @break
                     @case('student_code')
-                        {{ $certificate->student?->student_code }}
+                        {{ $certificate->snapshotValue('student_code', $certificate->student?->student_code) }}
                         @break
                     @case('course_name')
                         {{ $certificate->resolvedCourseName() }}
                         @break
                     @case('period_name')
-                        {{ $certificate->enrollment?->period?->name_ar ?? '' }}
+                        {{ $certificate->snapshotValue('period_name', $certificate->enrollment?->period?->name_ar ?? '') }}
                         @break
                     @case('center_name')
-                        {{ $certificate->student?->center?->name ?? $certificate->signatorySet?->center?->name ?? '' }}
+                        {{ $certificate->snapshotValue('center_name', $certificate->student?->center?->name ?? $certificate->signatorySet?->center?->name ?? '') }}
                         @break
                     @case('certificate_number')
                         {{ $certificate->certificate_number }}
@@ -102,13 +103,19 @@
                         {{ $certificate->issue_date?->format('Y-m-d') }}
                         @break
                     @case('instructor_name')
-                        {{ $certificate->signatorySet?->instructorSigner?->name_ar ?? '' }}
+                        {{ $certificate->signerName('instructor') }}
                         @break
                     @case('center_manager_name')
-                        {{ $certificate->signatorySet?->centerManagerSigner?->name_ar ?? '' }}
+                        {{ $certificate->signerName('center_manager') }}
                         @break
                     @case('project_manager_name')
-                        {{ $certificate->signatorySet?->projectManagerSigner?->name_ar ?? '' }}
+                        {{ $certificate->signerName('project_manager') }}
+                        @break
+                    @case('evaluation')
+                        {{ $certificate->snapshotValue('evaluation') }}
+                        @break
+                    @case('course_hours')
+                        {{ $certificate->snapshotValue('course_hours') }}
                         @break
                     @case('barcode')
                         <canvas id="qr-{{ $field['id'] ?? $loop->index }}" style="width:100%;height:100%;"></canvas>
@@ -118,12 +125,12 @@
                 @endswitch
             </div>
         @endforeach
-        @php $sigs = $certificate->design?->signatures_config ?? []; @endphp
+        @php $sigs = $certificate->snapshotValue('signatures_config', $certificate->design?->signatures_config ?? []); @endphp
         @foreach ($sigs as $sig)
             @php
                 $sigPath = '';
                 if (!empty($sig['dynamic'])) {
-                    $sigPath = $certificate->signatorySet?->signerFor($sig['dynamic'])?->signature_path ?? '';
+                    $sigPath = $certificate->signaturePath($sig['dynamic']);
                 } elseif (!empty($sig['image_path'])) {
                     $sigPath = $sig['image_path'];
                 }

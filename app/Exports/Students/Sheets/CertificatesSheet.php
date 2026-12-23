@@ -16,7 +16,7 @@ class CertificatesSheet extends BaseSheetExport
         return [
             'student_code', 'certificate_number', 'design_name',
             'course_name_ar', 'period_name_ar', 'signatory_set_name',
-            'issue_date', 'is_verified',
+            'issue_date', 'is_verified', 'language',
         ];
     }
 
@@ -33,6 +33,7 @@ class CertificatesSheet extends BaseSheetExport
             $row->signatorySet?->name,
             $row->issue_date?->format('Y-m-d'),
             $row->is_verified ? 'نعم' : 'لا',
+            $row->language,
         ];
     }
 }

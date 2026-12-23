@@ -42,27 +42,23 @@
                         </div>
                         <div class="row mb-2">
                             <div class="col-5 text-muted small">اسم الطالب</div>
-                            <div class="col-7 fw-medium">{{ $certificate->student?->first_name_ar }} {{ $certificate->student?->last_name_ar }}</div>
+                            <div class="col-7 fw-medium">{{ $certificate->studentName() }}</div>
                         </div>
-                        @if ($certificate->enrollment?->course || $certificate->design?->course)
+                        @if ($certificate->resolvedCourseName())
                         <div class="row mb-2">
                             <div class="col-5 text-muted small">المقرر</div>
-                            <div class="col-7 fw-medium">{{ $certificate->enrollment?->course?->name_ar ?? $certificate->design?->course?->name_ar }}</div>
+                            <div class="col-7 fw-medium">{{ $certificate->resolvedCourseName() }}</div>
                         </div>
                         @endif
-                        @if ($certificate->enrollment?->period)
+                        @if ($certificate->snapshotValue('period_name', $certificate->enrollment?->period?->name_ar))
                         <div class="row mb-2">
                             <div class="col-5 text-muted small">الفترة</div>
-                            <div class="col-7 fw-medium">{{ $certificate->enrollment->period->name_ar }}</div>
+                            <div class="col-7 fw-medium">{{ $certificate->snapshotValue('period_name', $certificate->enrollment?->period?->name_ar) }}</div>
                         </div>
                         @endif
                         <div class="row mb-2">
                             <div class="col-5 text-muted small">تاريخ الإصدار</div>
                             <div class="col-7 fw-medium">{{ $certificate->issue_date?->format('Y-m-d') }}</div>
-                        </div>
-                        <div class="row mb-2">
-                            <div class="col-5 text-muted small">تاريخ التحقق</div>
-                            <div class="col-7 fw-medium">{{ $certificate->verified_at?->format('Y-m-d H:i') ?? '—' }}</div>
                         </div>
                     </div>
 

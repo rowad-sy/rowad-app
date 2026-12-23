@@ -135,6 +135,7 @@ class StudentController extends Controller
         $users = User::orderBy('name')->get();
         $courses = \App\Models\Admin\Student\Course::with('project')->orderBy('name_ar')->get();
         $periods = \App\Models\Admin\Student\Period::orderBy('name_ar')->get();
+        $instructorSigners = \App\Models\Admin\Student\CertificateSigner::role('instructor')->orderBy('name_ar')->get();
         $cohorts = \App\Models\Admin\Cohort::when(!$scope['sees_all'] && !empty($scope['cohort_ids']), fn($q) => $q->whereIn('id', $scope['cohort_ids']))->with('project')->orderBy('name')->get();
 
         // Default center/project from current user's employee record
@@ -146,7 +147,7 @@ class StudentController extends Controller
         // Pre-fill identity number from query (e.g. after identity check / create click)
         $identityNumber = $request->query('identity_number');
 
-        return view('admin.students.form', compact('centers', 'projects', 'users', 'courses', 'periods', 'cohorts', 'defaultCenterId', 'defaultProjectId', 'defaultCohortId', 'identityNumber'));
+        return view('admin.students.form', compact('centers', 'projects', 'users', 'courses', 'periods', 'instructorSigners', 'cohorts', 'defaultCenterId', 'defaultProjectId', 'defaultCohortId', 'identityNumber'));
     }
 
     public function store(Request $request)
@@ -174,6 +175,7 @@ class StudentController extends Controller
             'first_name_en' => 'nullable|string|max:100',
             'last_name_en' => 'nullable|string|max:100',
             'father_name' => 'nullable|string|max:100',
+            'father_name_en' => 'nullable|string|max:100',
             'mother_name' => 'nullable|string|max:100',
             'birth_date' => 'nullable|date',
             'birth_place' => 'nullable|string|max:100',
@@ -197,6 +199,7 @@ class StudentController extends Controller
             'enrollments.*.enrollment_date' => 'nullable|date',
             'enrollments.*.status' => 'nullable|in:enrolled,completed,dropped',
             'enrollments.*.grade' => 'nullable|numeric|min:0|max:100',
+            'enrollments.*.instructor_signer_id' => 'nullable|exists:certificate_signers,id',
         ]);
 
         $this->assertSubmittedScope($validated);
@@ -215,6 +218,7 @@ class StudentController extends Controller
                     'enrollment_date' => $enrollment['enrollment_date'] ?? now(),
                     'status' => $enrollment['status'] ?? 'enrolled',
                     'grade' => $enrollment['grade'] ?? null,
+                    'instructor_signer_id' => $enrollment['instructor_signer_id'] ?? null,
                 ]);
             }
         }
@@ -232,11 +236,12 @@ class StudentController extends Controller
         $users = User::orderBy('name')->get();
         $courses = \App\Models\Admin\Student\Course::with('project')->orderBy('name_ar')->get();
         $periods = \App\Models\Admin\Student\Period::orderBy('name_ar')->get();
+        $instructorSigners = \App\Models\Admin\Student\CertificateSigner::role('instructor')->orderBy('name_ar')->get();
         $cohorts = \App\Models\Admin\Cohort::with('project')->orderBy('name')->get();
 
         $student->load('enrollments', 'projects');
 
-        return view('admin.students.form', compact('student', 'centers', 'projects', 'users', 'courses', 'periods', 'cohorts'));
+        return view('admin.students.form', compact('student', 'centers', 'projects', 'users', 'courses', 'periods', 'instructorSigners', 'cohorts'));
     }
 
     public function update(Request $request, Student $student)
@@ -253,6 +258,7 @@ class StudentController extends Controller
             'first_name_en' => 'nullable|string|max:100',
             'last_name_en' => 'nullable|string|max:100',
             'father_name' => 'nullable|string|max:100',
+            'father_name_en' => 'nullable|string|max:100',
             'mother_name' => 'nullable|string|max:100',
             'birth_date' => 'nullable|date',
             'birth_place' => 'nullable|string|max:100',
@@ -276,6 +282,7 @@ class StudentController extends Controller
             'enrollments.*.enrollment_date' => 'nullable|date',
             'enrollments.*.status' => 'nullable|in:enrolled,completed,dropped',
             'enrollments.*.grade' => 'nullable|numeric|min:0|max:100',
+            'enrollments.*.instructor_signer_id' => 'nullable|exists:certificate_signers,id',
         ]);
 
         $this->assertSubmittedScope($validated, 'can_edit');
@@ -288,18 +295,21 @@ class StudentController extends Controller
 
         if ($request->has('enrollments')) {
             foreach ($request->enrollments as $enrollment) {
-                $exists = $student->enrollments()
+                $existing = $student->enrollments()
                     ->where('course_id', $enrollment['course_id'])
                     ->where('period_id', $enrollment['period_id'])
-                    ->exists();
+                    ->first();
 
-                if (!$exists) {
+                if ($existing) {
+                    $existing->update(['instructor_signer_id' => $enrollment['instructor_signer_id'] ?? null]);
+                } else {
                     $student->enrollments()->create([
                         'course_id' => $enrollment['course_id'],
                         'period_id' => $enrollment['period_id'],
                         'enrollment_date' => $enrollment['enrollment_date'] ?? now(),
                         'status' => $enrollment['status'] ?? 'enrolled',
                         'grade' => $enrollment['grade'] ?? null,
+                        'instructor_signer_id' => $enrollment['instructor_signer_id'] ?? null,
                     ]);
                 }
             }

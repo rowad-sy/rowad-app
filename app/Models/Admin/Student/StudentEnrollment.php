@@ -11,7 +11,7 @@ class StudentEnrollment extends Model
     protected $table = 'student_enrollments';
 
     protected $fillable = [
-        'student_id', 'course_id', 'period_id', 'signatory_set_id',
+        'student_id', 'course_id', 'period_id', 'signatory_set_id', 'instructor_signer_id',
         'enrollment_date', 'status', 'grade', 'is_certificate_eligible',
     ];
 
@@ -42,6 +42,11 @@ class StudentEnrollment extends Model
     public function signatorySet(): BelongsTo
     {
         return $this->belongsTo(CertificateSignatorySet::class, 'signatory_set_id');
+    }
+
+    public function instructorSigner(): BelongsTo
+    {
+        return $this->belongsTo(CertificateSigner::class, 'instructor_signer_id');
     }
 
     public function grades(): HasMany

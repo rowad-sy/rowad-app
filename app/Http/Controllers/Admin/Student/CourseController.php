@@ -96,6 +96,7 @@ class CourseController extends Controller
             'name_en' => 'nullable|string|max:255',
             'description' => 'nullable|string',
             'duration' => 'nullable|integer|min:1',
+            'training_hours' => 'nullable|integer|min:1|max:10000',
             'period_ids' => 'nullable|array',
             'period_ids.*' => 'exists:periods,id',
             'levels' => 'nullable|array',
@@ -133,6 +134,7 @@ class CourseController extends Controller
             'name_en' => $validated['name_en'],
             'description' => $validated['description'],
             'duration' => $validated['duration'],
+            'training_hours' => $validated['training_hours'] ?? null,
         ]);
 
         if (!empty($validated['period_ids'])) {
@@ -166,6 +168,7 @@ class CourseController extends Controller
             'name_en' => 'nullable|string|max:255',
             'description' => 'nullable|string',
             'duration' => 'nullable|integer|min:1',
+            'training_hours' => 'nullable|integer|min:1|max:10000',
             'period_ids' => 'nullable|array',
             'period_ids.*' => 'exists:periods,id',
             'levels' => 'nullable|array',
@@ -203,6 +206,7 @@ class CourseController extends Controller
             'name_en' => $validated['name_en'],
             'description' => $validated['description'],
             'duration' => $validated['duration'],
+            'training_hours' => $validated['training_hours'] ?? null,
         ]);
 
         if (!empty($validated['period_ids'])) {

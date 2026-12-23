@@ -13,7 +13,7 @@ class Course extends Model
     protected $table = 'courses';
 
     protected $fillable = [
-        'project_id', 'name_ar', 'name_en', 'description', 'duration',
+        'project_id', 'name_ar', 'name_en', 'description', 'duration', 'training_hours',
     ];
 
     public function project(): BelongsTo

@@ -20,7 +20,7 @@ class StudentFullExport implements WithMultipleSheets
     public function __construct(?array $ids = null)
     {
         $query = Student::with([
-            'center', 'projects', 'enrollments.course', 'enrollments.period', 'enrollments.signatorySet',
+            'center', 'projects', 'enrollments.course', 'enrollments.period', 'enrollments.signatorySet', 'enrollments.instructorSigner',
             'certificates.design', 'certificates.enrollment.course', 'certificates.enrollment.period',
             'certificates.signatorySet.instructorSigner', 'certificates.signatorySet.centerManagerSigner',
             'certificates.signatorySet.projectManagerSigner',

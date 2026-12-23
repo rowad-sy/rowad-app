@@ -23,7 +23,7 @@ class Student extends Model
     protected $fillable = [
         'student_code', 'identity_type', 'identity_number', 'user_id',
         'first_name_ar', 'last_name_ar', 'first_name_en', 'last_name_en',
-        'father_name', 'mother_name',
+        'father_name', 'father_name_en', 'mother_name',
         'birth_date', 'birth_place', 'gender', 'nationality',
         'phone', 'email', 'address',
         'center_id', 'project_id', 'cohort_id',

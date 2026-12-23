@@ -55,6 +55,8 @@ class CertificatesSheetImport implements ToCollection, WithHeadingRow, WithTitle
             $set = $this->resolveSet($row['signatory_set_name'] ?? null, $courseId, $periodId, $studentId, $enrollment);
 
             $number = ! empty($row['certificate_number']) ? trim((string) $row['certificate_number']) : null;
+            $languageValue = $row->get('language', 'ar');
+            $language = in_array($languageValue, ['ar', 'en', 'bi'], true) ? $languageValue : 'ar';
 
             // للشهادات الموجودة: لا نحدّث إلا ما ورد في الملف فعلياً (حتى لا نمسح قيماً صحيحة)
             $updates = array_filter([
@@ -62,6 +64,7 @@ class CertificatesSheetImport implements ToCollection, WithHeadingRow, WithTitle
                 'enrollment_id' => $enrollment?->id,
                 'signatory_set_id' => $set?->id,
                 'issue_date' => $issueDate,
+                'language' => $language,
             ], fn ($v) => $v !== null);
             if (isset($row['is_verified']) && $row['is_verified'] !== '') {
                 $updates['is_verified'] = $this->parseBool($row['is_verified']);
@@ -69,6 +72,7 @@ class CertificatesSheetImport implements ToCollection, WithHeadingRow, WithTitle
 
             $attributes = [
                 'student_id' => $studentId,
+                'language' => $language,
                 'design_id' => $design?->id,
                 'enrollment_id' => $enrollment?->id,
                 'signatory_set_id' => $set?->id,

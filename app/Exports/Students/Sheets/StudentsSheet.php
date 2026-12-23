@@ -16,7 +16,7 @@ class StudentsSheet extends BaseSheetExport
         return [
             'student_code', 'identity_type', 'identity_number',
             'first_name_ar', 'last_name_ar', 'first_name_en', 'last_name_en',
-            'father_name', 'mother_name', 'gender', 'birth_date', 'birth_place',
+            'father_name', 'father_name_en', 'mother_name', 'gender', 'birth_date', 'birth_place',
             'nationality', 'phone', 'email', 'address',
             'center_name', 'project_names', 'status', 'enrollment_date', 'notes', 'created_at',
         ];
@@ -33,6 +33,7 @@ class StudentsSheet extends BaseSheetExport
             $row->first_name_en,
             $row->last_name_en,
             $row->father_name,
+            $row->father_name_en,
             $row->mother_name,
             $row->gender,
             $row->birth_date?->format('Y-m-d'),

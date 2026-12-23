@@ -42,6 +42,15 @@
                value="{{ $row['grade'] ?? '' }}"{!! $described('grade') !!}>
         @if ($err('grade'))<div class="invalid-feedback" id="err-enr-{{ $idx }}-grade">{{ $err('grade') }}</div>@endif
     </td>
+    <td>
+        <select name="enrollments[{{ $idx }}][instructor_signer_id]" class="form-select form-select-sm{{ $cls('instructor_signer_id') }}" aria-label="المدرب في التسجيل {{ $n }}">
+            <option value="">— تلقائي من مجموعة التوقيع —</option>
+            @foreach ($instructorSigners as $signer)
+                <option value="{{ $signer->id }}" {{ (string) ($row['instructor_signer_id'] ?? '') === (string) $signer->id ? 'selected' : '' }}>{{ $signer->name_ar }}</option>
+            @endforeach
+        </select>
+        @if ($err('instructor_signer_id'))<div class="invalid-feedback" id="err-enr-{{ $idx }}-instructor_signer_id">{{ $err('instructor_signer_id') }}</div>@endif
+    </td>
     <td class="text-center">
         <button type="button" class="btn btn-sm btn-outline-danger" aria-label="حذف التسجيل {{ $n }}" title="حذف التسجيل" onclick="removeEnrollmentRow(this)">
             <i class="bi bi-trash" aria-hidden="true"></i>

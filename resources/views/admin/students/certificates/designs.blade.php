@@ -5,10 +5,22 @@
 @section('content')
 <x-page-header title="تصاميم الشهادات" description="إدارة تصاميم الشهادات"
                :breadcrumb="[['label' => 'الطلاب'], ['label' => 'الشهادات', 'url' => route('admin.students.certificates.index')], ['label' => 'التصاميم']]">
-    <a href="{{ route('admin.students.certificates.designer.create') }}" class="btn btn-primary">
-        <i class="bi bi-plus-lg me-1" aria-hidden="true"></i> تصميم جديد
-    </a>
+    <div class="d-flex gap-2">
+        <a href="{{ route('admin.students.certificates.designer.create') }}" class="btn btn-outline-primary"><i class="bi bi-image me-1"></i> تصميم بالطريقة القديمة</a>
+        <a href="{{ route('admin.students.certificates.designer.create', ['engine' => 'unified']) }}" class="btn btn-primary"><i class="bi bi-filetype-html me-1"></i> قالب موحّد جديد</a>
+    </div>
 </x-page-header>
+
+@canPermission('App\Models\Admin\Student\Certificate', 'create')
+<div class="card mb-3"><div class="card-body">
+    <form method="POST" action="{{ route('admin.students.certificates.settings.update') }}" enctype="multipart/form-data" class="row g-2 align-items-end">
+        @csrf
+        <div class="col-md-8"><label class="form-label">خلفية الشهادة الافتراضية</label><input type="file" name="default_template_image" class="form-control" accept="image/png,image/jpeg" required><div class="form-text">تستخدمها التصاميم بلا خلفية خاصة، وتُثبت مرجعيتها داخل كل شهادة عند الإصدار.</div></div>
+        <div class="col-md-4"><button class="btn btn-outline-primary w-100">حفظ الخلفية الافتراضية</button></div>
+        @if ($settings->default_template_image)<div class="col-12"><small class="text-success"><i class="bi bi-check-circle"></i> توجد خلفية افتراضية مفعلة.</small></div>@endif
+    </form>
+</div></div>
+@endcanPermission
 
 <div class="table-container mb-4">
     <form method="GET" action="{{ route('admin.students.certificates.designs') }}">
@@ -77,7 +89,7 @@
                     <tr>
                         <th>#</th>
                         <th>اسم التصميم</th>
-                        <th>المقرر</th>
+                        <th>النوع</th><th>المقرر</th>
                         <th>السنة</th>
                         <th>الحقول</th>
                         <th>التوقيعات</th>
@@ -98,6 +110,7 @@
                                     <span>{{ $design->name }}</span>
                                 </div>
                             </td>
+                            <td><span class="badge bg-{{ ($design->engine ?? 'legacy') === 'unified' ? 'success' : 'secondary' }}">{{ ($design->engine ?? 'legacy') === 'unified' ? 'موحّد HTML/SVG' : 'قديم بصورة' }}</span></td>
                             <td>{{ $design->course?->name_ar ?? 'عام' }}</td>
                             <td><span class="badge bg-{{ $design->year == date('Y') ? 'success' : 'secondary' }}">{{ $design->year }}</span></td>
                             <td>{{ count($design->fields_config ?? []) }}</td>
@@ -121,7 +134,7 @@
                                         </a>
                                     @endif
                                     <form method="POST" action="{{ route('admin.students.certificates.designs.destroy', $design) }}" class="d-inline"
-                                          onsubmit="return confirm('سيتم حذف التصميم وجميع الشهادات المرتبطة. هل أنت متأكد؟')">
+                                          onsubmit="return confirm('هل أنت متأكد من حذف هذا التصميم؟ لا يمكن حذف تصميم استُخدم في شهادات مصدرة.')">
                                         @csrf @method('DELETE')
                                         <button class="btn btn-sm btn-outline-danger" title="حذف"><i class="bi bi-trash"></i></button>
                                     </form>
@@ -130,7 +143,7 @@
                         </tr>
                     @empty
                         <tr>
-                            <td colspan="9" class="text-center py-4 text-muted">
+                            <td colspan="10" class="text-center py-4 text-muted">
                                 <i class="bi bi-file-earmark-image fs-1 d-block mb-2"></i>
                                 لا يوجد تصاميم بعد. <a href="{{ route('admin.students.certificates.designer.create') }}">أنشئ أول تصميم</a>
                             </td>
@@ -175,7 +188,7 @@
                             </a>
                         @endif
                         <form method="POST" action="{{ route('admin.students.certificates.designs.destroy', $design) }}" class="d-inline"
-                              onsubmit="return confirm('سيتم حذف التصميم وجميع الشهادات المرتبطة. هل أنت متأكد؟')">
+                              onsubmit="return confirm('هل أنت متأكد من حذف هذا التصميم؟ لا يمكن حذف تصميم استُخدم في شهادات مصدرة.')">
                             @csrf @method('DELETE')
                             <button class="btn btn-sm btn-outline-danger"><i class="bi bi-trash"></i></button>
                         </form>

@@ -580,11 +580,23 @@ it('publishes a draft and protects it from node changes', function () {
         'suggested_locations' => ['مارع'],
     ]);
 
-    $this->actingAs($user)->post(route('admin.projects.structure.publish', [$project, $version]), [
-        'effective_from' => '2026-11-28',
-    ])->assertRedirect()->assertSessionHasNoErrors();
+    $this->actingAs($user)
+        ->from(route('admin.projects.structure.canvas.edit', [$project, $version]))
+        ->post(route('admin.projects.structure.publish', [$project, $version]), [
+            'effective_from' => '2026-11-28',
+        ])
+        ->assertRedirect(route('admin.projects.structure.show', [
+            'project' => $project,
+            'version' => $version,
+        ]))
+        ->assertSessionHasNoErrors();
 
     expect($version->fresh()->status)->toBe('published');
+
+    $this->actingAs($user)
+        ->get(route('admin.projects.structure.show', ['project' => $project, 'version' => $version]))
+        ->assertOk()
+        ->assertSee('تم نشر الهيكلية بنجاح.');
 
     $this->actingAs($user)->post(route('admin.projects.structure.nodes.save', [$project, $version]), [
         'type' => 'position',

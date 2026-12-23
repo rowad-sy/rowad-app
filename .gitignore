@@ -7,6 +7,7 @@
 /storage/pail
 /vendor
 /project-files
+/outputs
 .DS_Store
 .env
 .env.backup

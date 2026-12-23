@@ -10,8 +10,8 @@ class Certificate extends Model
     protected $table = 'certificates';
 
     protected $fillable = [
-        'certificate_number', 'design_id', 'student_id', 'enrollment_id', 'signatory_set_id',
-        'barcode_hash', 'issue_date', 'is_verified', 'verified_at', 'cancelled_at',
+        'certificate_number', 'language', 'design_id', 'student_id', 'enrollment_id', 'signatory_set_id',
+        'barcode_hash', 'issue_date', 'is_verified', 'verified_at', 'cancelled_at', 'snapshot',
     ];
 
     protected function casts(): array
@@ -21,6 +21,7 @@ class Certificate extends Model
             'is_verified' => 'boolean',
             'verified_at' => 'datetime',
             'cancelled_at' => 'datetime',
+            'snapshot' => 'array',
         ];
     }
 
@@ -50,7 +51,7 @@ class Certificate extends Model
      */
     public function resolvedCourseName(): ?string
     {
-        $name = $this->enrollment?->course?->name_ar
+        $name = $this->snapshot['course_name_ar'] ?? $this->snapshot['course_name'] ?? $this->enrollment?->course?->name_ar
             ?? $this->signatorySet?->course?->name_ar
             ?? $this->design?->course?->name_ar;
 
@@ -58,7 +59,7 @@ class Certificate extends Model
             return $name;
         }
 
-        if (!$this->enrollment_id && !$this->signatory_set_id && !$this->design?->course_id) {
+        if (! $this->enrollment_id && ! $this->signatory_set_id && ! $this->design?->course_id) {
             $enrollment = $this->student?->enrollments()->get();
             if ($enrollment->count() === 1) {
                 return $enrollment->first()?->course?->name_ar;
@@ -66,5 +67,44 @@ class Certificate extends Model
         }
 
         return null;
+    }
+
+    public function snapshotValue(string $key, mixed $fallback = null): mixed
+    {
+        $snapshot = $this->snapshot;
+
+        return is_array($snapshot) && array_key_exists($key, $snapshot)
+            ? $snapshot[$key]
+            : $fallback;
+    }
+
+    public function studentName(): string
+    {
+        return $this->snapshotValue('student_name_ar', $this->snapshotValue('student_name', trim(($this->student?->first_name_ar ?? '').' '.($this->student?->last_name_ar ?? ''))));
+    }
+
+    public function outputLanguages(): array
+    {
+        $languages = $this->snapshotValue('output_languages');
+        if (is_array($languages) && $languages !== []) {
+            return array_values(array_intersect(['ar', 'en'], $languages));
+        }
+
+        return [$this->language === 'en' ? 'en' : 'ar'];
+    }
+
+    public function localizedSnapshotValue(string $key, string $language, mixed $fallback = null): mixed
+    {
+        return $this->snapshotValue("{$key}_{$language}", $this->snapshotValue($key, $fallback));
+    }
+
+    public function signerName(string $role): string
+    {
+        return $this->snapshotValue("{$role}_name_ar", $this->snapshotValue("{$role}_name", $this->signatorySet?->signerFor($role)?->name_ar ?? ''));
+    }
+
+    public function signaturePath(string $role): string
+    {
+        return (string) ($this->snapshotValue("{$role}_signature_path", $this->signatorySet?->signerFor($role)?->signature_path ?? '') ?? '');
     }
 }

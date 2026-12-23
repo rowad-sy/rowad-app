@@ -77,7 +77,7 @@
                             @if(!$cert->cancelled_at)
                                 <a href="{{ route('admin.students.certificates.preview', $cert) }}" class="btn btn-sm btn-outline-info" target="_blank" aria-label="عرض" title="عرض"><i class="bi bi-eye" aria-hidden="true"></i></a>
                                 <form method="POST" action="{{ route('admin.students.certificates.cancel', $cert) }}" class="d-inline"
-                                      onsubmit="return confirm('هل أنت متأكد من إلغاء هذه الشهادة؟ سيتم تحرير رقم الشهادة لإعادة استخدامه.')">
+                                      onsubmit="return confirm('هل أنت متأكد من إلغاء هذه الشهادة؟ سيبقى رقمها محفوظًا في السجل ولن يُعاد استخدامه.')">
                                     @csrf
                                     <button class="btn btn-sm btn-outline-danger" title="إلغاء الشهادة">
                                         <i class="bi bi-x-circle"></i>

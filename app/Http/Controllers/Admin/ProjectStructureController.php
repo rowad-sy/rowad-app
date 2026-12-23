@@ -505,7 +505,10 @@ class ProjectStructureController extends Controller
             ]);
         });
 
-        return back()->with('success', 'تم نشر الهيكلية بنجاح.');
+        return redirect()->route('admin.projects.structure.show', [
+            'project' => $project,
+            'version' => $version,
+        ])->with('success', 'تم نشر الهيكلية بنجاح.');
     }
 
     public function cloneVersion(Project $project, ProjectStructureVersion $version)
