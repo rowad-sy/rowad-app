@@ -515,19 +515,31 @@ class CertificateController extends Controller
         foreach ($prepared as $row) {
             $student = $row['student'];
             $enrollment = $row['enrollment'];
+            $rowLanguages = $languages;
+            $missingEnglishData = [];
             if (in_array('en', $languages, true)
                 && (! $student->first_name_en || ! $student->father_name_en || ! $student->last_name_en || ! $enrollment->course?->name_en)) {
-                $errors[] = "{$student->student_code}: لا تكتمل بيانات الاسم الثلاثي أو اسم المقرر بالإنكليزية";
-
-                continue;
+                $missingEnglishData[] = 'بيانات الاسم الثلاثي أو اسم المقرر';
             }
             foreach ($this->requiredSignerRoles($design) as $role) {
                 $signer = $role === 'instructor' ? ($enrollment->instructorSigner ?? $row['set']?->instructorSigner) : $row['set']?->signerFor($role);
                 if (in_array('en', $languages, true) && ! $signer?->name_en) {
-                    $errors[] = "{$student->student_code}: الاسم الإنكليزي للموقّع {$signer?->name_ar} غير موجود";
+                    $missingEnglishData[] = "الاسم الإنكليزي للموقّع {$signer?->name_ar}";
                 }
             }
-            $snapshot = $this->unifiedCertificateSnapshot($student, $enrollment, $design, $row['set'], $languages, $overrides);
+            if ($missingEnglishData) {
+                $rowLanguages = array_values(array_diff($rowLanguages, ['en']));
+                if ($rowLanguages === []) {
+                    $errors[] = "{$student->student_code}: لا يمكن إصدار النسخة الإنجليزية لعدم اكتمال ".implode(' و', $missingEnglishData);
+
+                    continue;
+                }
+            }
+            $snapshot = $this->unifiedCertificateSnapshot($student, $enrollment, $design, $row['set'], $rowLanguages, $overrides);
+            if ($missingEnglishData) {
+                $snapshot['english_output_omitted'] = true;
+                $snapshot['english_omission_reason'] = implode(' و', $missingEnglishData);
+            }
             $fingerprint = hash('sha256', json_encode([
                 $enrollment->id, $row['set']?->id, $enrollment->instructor_signer_id, $snapshot,
             ], JSON_UNESCAPED_UNICODE));

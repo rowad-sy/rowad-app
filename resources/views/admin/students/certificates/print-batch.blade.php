@@ -69,7 +69,17 @@
                 $hasUnifiedCertificates = $certificates->contains(fn ($certificate) => $certificate->design?->isUnified() || $certificate->snapshotValue('template_engine') === 'unified');
                 $hasArabicOutput = $certificates->contains(fn ($certificate) => in_array('ar', $certificate->outputLanguages(), true));
                 $hasEnglishOutput = $certificates->contains(fn ($certificate) => in_array('en', $certificate->outputLanguages(), true));
+                $englishOmittedCodes = $certificates
+                    ->filter(fn ($certificate) => $certificate->snapshotValue('english_output_omitted', false))
+                    ->map(fn ($certificate) => $certificate->snapshotValue('student_code'))
+                    ->filter()
+                    ->values();
             @endphp
+            @if ($englishOmittedCodes->isNotEmpty())
+                <span style="color:#fde68a;font-size:13px;" title="بياناتهم الإنجليزية غير مكتملة">
+                    أُصدرت العربية فقط لـ: {{ $englishOmittedCodes->join('، ') }}
+                </span>
+            @endif
             @if (isset($previewToken))
                 <form method="POST" action="{{ route('admin.students.certificates.confirm') }}">@csrf<input type="hidden" name="preview_token" value="{{ $previewToken }}"><button class="btn btn-success" onclick="return confirm('سيتم حجز الأرقام الظاهرة وتثبيت الشهادات. هل تريد المتابعة؟')">تثبيت وحجز الأرقام</button></form>
                 <a class="btn btn-primary" href="{{ route('admin.students.certificates.issue') }}">رجوع دون حجز</a>

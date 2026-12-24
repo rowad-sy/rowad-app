@@ -144,12 +144,28 @@ it('uses period dates and project as defaults and can export either language', f
         ->assertOk()->assertSee('Warad Mohammad Hafez')->assertDontSee('وراد محمد حافظ');
 });
 
-it('rejects English output when required English certificate data is incomplete', function () {
+it('omits English output and keeps Arabic when English certificate data is incomplete', function () {
+    $this->student->update(['father_name_en' => null]);
+
+    $preview = $this->post(route('admin.students.certificates.generate'), [
+        'design_id' => $this->design->id, 'scope' => 'students', 'student_ids' => [$this->student->id],
+        'output_languages' => ['ar', 'en'],
+    ])->assertOk()->assertSee('أُصدرت العربية فقط لـ: UNI-1')->assertDontSee('Warad Mohammad Hafez');
+
+    $token = array_key_last(session('certificate_previews'));
+    $this->post(route('admin.students.certificates.confirm'), ['preview_token' => $token])->assertRedirect();
+    $certificate = Certificate::sole();
+
+    expect($certificate->snapshot['output_languages'])->toBe(['ar'])
+        ->and($certificate->snapshot['english_output_omitted'])->toBeTrue();
+});
+
+it('rejects English-only output when required English certificate data is incomplete', function () {
     $this->student->update(['father_name_en' => null]);
 
     $this->post(route('admin.students.certificates.generate'), [
         'design_id' => $this->design->id, 'scope' => 'students', 'student_ids' => [$this->student->id],
-        'output_languages' => ['ar', 'en'],
+        'output_languages' => ['en'],
     ])->assertSessionHasErrors('student_ids');
 
     expect(Certificate::count())->toBe(0);
