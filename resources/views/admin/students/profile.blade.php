@@ -83,7 +83,7 @@
                     </div>
                     <div class="info-item">
                         <span class="label">الجنس</span>
-                        <span class="value">{{ $student->gender === 'male' ? 'ذكر' : 'أنثى' }}</span>
+                        <span class="value">{{ $student->genderLabel() }}</span>
                     </div>
                     <div class="info-item">
                         <span class="label">تاريخ الميلاد</span>

@@ -153,7 +153,7 @@
                             <td class="ltr-cell text-nowrap">{{ $student->student_code }}</td>
                             <td class="fw-medium">{{ $student->first_name_ar }} {{ $student->last_name_ar }}</td>
                             <td>
-                                {{ $student->gender === 'male' ? 'ذكر' : 'أنثى' }}
+                                {{ $student->genderLabel() }}
                             </td>
                             <td class="ltr-cell text-nowrap">{{ $student->phone ?? '—' }}</td>
                             <td>{{ $student->center?->name ?? '—' }}</td>

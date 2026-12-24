@@ -38,6 +38,15 @@ class Student extends Model
         ];
     }
 
+    public function genderLabel(): string
+    {
+        return match ($this->gender) {
+            'male' => 'ذكر',
+            'female' => 'أنثى',
+            default => 'غير محدد',
+        };
+    }
+
     public function user(): BelongsTo
     {
         return $this->belongsTo(User::class);

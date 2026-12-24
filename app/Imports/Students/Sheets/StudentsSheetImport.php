@@ -57,6 +57,11 @@ class StudentsSheetImport implements ToCollection, WithHeadingRow, WithTitle
 
     private function buildData(Collection $row): array
     {
+        $gender = trim((string) ($row['gender'] ?? ''));
+        if (! in_array($gender, ['male', 'female'], true)) {
+            $gender = null;
+        }
+
         $data = [
             'identity_type' => $row['identity_type'] ?? null,
             'identity_number' => $row['identity_number'] ?? null,
@@ -67,7 +72,7 @@ class StudentsSheetImport implements ToCollection, WithHeadingRow, WithTitle
             'father_name' => $row['father_name'] ?? null,
             'father_name_en' => $row['father_name_en'] ?? null,
             'mother_name' => $row['mother_name'] ?? null,
-            'gender' => $row['gender'] ?? 'male',
+            'gender' => $gender,
             'birth_date' => $this->parseDate($row['birth_date'] ?? null),
             'birth_place' => $row['birth_place'] ?? null,
             'nationality' => $row['nationality'] ?? null,
