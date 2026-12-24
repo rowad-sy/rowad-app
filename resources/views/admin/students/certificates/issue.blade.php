@@ -95,8 +95,8 @@
                         <div class="fw-bold mb-2">خيارات القالب الموحّد</div>
                         <label class="form-label d-block">لغات الإخراج</label>
                         <div class="d-flex gap-3 mb-3">
-                            <div class="form-check"><input class="form-check-input" type="checkbox" name="output_languages[]" value="ar" id="langAr" checked><label class="form-check-label" for="langAr">العربية</label></div>
-                            <div class="form-check"><input class="form-check-input" type="checkbox" name="output_languages[]" value="en" id="langEn"><label class="form-check-label" for="langEn">الإنجليزية</label></div>
+                            <div class="form-check"><input class="form-check-input" type="checkbox" name="output_languages[]" value="ar" id="langAr" @checked(in_array('ar', old('output_languages', ['ar', 'en']), true))><label class="form-check-label" for="langAr">العربية</label></div>
+                            <div class="form-check"><input class="form-check-input" type="checkbox" name="output_languages[]" value="en" id="langEn" @checked(in_array('en', old('output_languages', ['ar', 'en']), true))><label class="form-check-label" for="langEn">الإنجليزية</label></div>
                         </div>
                         <div class="mb-2"><label class="form-label">اسم المشروع بالعربية</label><input type="text" name="project_name_ar" class="form-control" value="{{ old('project_name_ar') }}" placeholder="يُقترح تلقائيًا من المقرر أو الفترة"></div>
                         <div class="mb-2"><label class="form-label">Project name in English</label><input type="text" name="project_name_en" class="form-control" value="{{ old('project_name_en') }}" placeholder="Optional override"></div>

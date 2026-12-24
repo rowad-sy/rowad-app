@@ -27,7 +27,7 @@
     };
 @endphp
 <div class="certificate-page unified-page" dir="{{ $isEnglish ? 'ltr' : 'rtl' }}" lang="{{ $language }}">
-    @include('admin.students.certificates.partials.unified-background')
+    <img class="unified-certificate-bg" src="{{ asset('branding/unified-certificate-background.svg') }}" alt="">
     @foreach ($config as $field)
         @php
             $type = $field['type'] ?? 'text';

@@ -70,7 +70,8 @@ it('previews two languages with one provisional number and confirms one certific
         ->assertSee('Grade: Good')
         ->assertSee('عدد ساعات الدورة: 60')
         ->assertSee('Course hours: 60')
-        ->assertSee('branding/logo.png');
+        ->assertSee('branding/logo.png')
+        ->assertSee('branding/unified-certificate-background.svg');
     expect(Certificate::count())->toBe(0)
         ->and(CertificateNumberSequence::currentNumber(2026))->toBe(0);
 
@@ -84,6 +85,15 @@ it('previews two languages with one provisional number and confirms one certific
         ->and($certificate->snapshot['project_name_ar'])->toBe('مشروع مخصص')
         ->and($certificate->snapshot['course_dates_en'])->toBe('During Q4 2026')
         ->and(CertificateNumberSequence::currentNumber(2026))->toBe(1);
+});
+
+it('selects both unified output languages by default on the issuance form', function () {
+    $this->get(route('admin.students.certificates.issue', [
+        'design_id' => $this->design->id,
+        'student_ids' => [$this->student->id],
+    ]))->assertOk()
+        ->assertSee('id="langAr" checked', false)
+        ->assertSee('id="langEn" checked', false);
 });
 
 it('provides positionable defaults for the logo static wording evaluation and course hours', function () {

@@ -44,7 +44,7 @@
         .no-print .btn-success { background: #198754; color: #fff; }
         .no-print .btn-primary { background: #0d6efd; color: #fff; }
         .field { position: absolute; z-index: 2; }
-        .unified-certificate-bg { position:absolute;inset:0;width:100%;height:100%;z-index:0; }
+        .unified-certificate-bg { position:absolute;inset:0;width:100%;height:100%;z-index:0;object-fit:fill;display:block; }
         .field-logo img { width:100%;height:100%;object-fit:contain;display:block; }
         .fit-text { display:flex;align-items:center;justify-content:center;overflow:hidden;white-space:nowrap;line-height:1.15; }
         .fit-text span { display:inline-block;max-width:100%; }
@@ -52,7 +52,10 @@
         .qr-field canvas { width:100% !important;height:100% !important;max-width:100%;max-height:100%;display:block; }
         .signature-image { position:absolute;z-index:3;object-fit:contain; }
         @media print {
+            html, body { width:297mm; margin:0 !important; padding:0 !important; }
             .no-print { display: none !important; }
+            .certificate-page { break-inside:avoid; page-break-inside:avoid; break-after:page; page-break-after:always; }
+            .certificate-page:last-child { break-after:auto; page-break-after:auto; }
         }
     </style>
 </head>
