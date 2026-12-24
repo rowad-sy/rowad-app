@@ -53,7 +53,8 @@
         .signature-image { position:absolute;z-index:3;object-fit:contain; }
         @media print {
             html, body { margin:0 !important; padding:0 !important; }
-            .no-print { display: none !important; }
+            .certificate-page, .certificate-page * { visibility:visible !important; }
+            .no-print, .no-print * { display:none !important;visibility:hidden !important; }
             body.print-ar .unified-page[data-language="en"], body.print-en .unified-page[data-language="ar"] { display:none !important; }
             .certificate-page { margin:0 !important; break-after:page; page-break-after:always; }
             .certificate-page:last-child { break-after:auto; page-break-after:auto; }

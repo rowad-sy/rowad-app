@@ -73,7 +73,8 @@ it('previews two languages with one provisional number and confirms one certific
         ->assertSee('branding/logo.png')
         ->assertSee('branding/unified-certificate-background.png')
         ->assertSee("printCertificates('ar')", false)
-        ->assertSee("printCertificates('en')", false);
+        ->assertSee("printCertificates('en')", false)
+        ->assertSee('.certificate-page, .certificate-page * { visibility:visible !important; }', false);
     expect(Certificate::count())->toBe(0)
         ->and(CertificateNumberSequence::currentNumber(2026))->toBe(0);
 
