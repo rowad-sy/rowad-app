@@ -26,8 +26,8 @@
         };
     };
 @endphp
-<div class="certificate-page unified-page" dir="{{ $isEnglish ? 'ltr' : 'rtl' }}" lang="{{ $language }}">
-    <img class="unified-certificate-bg" src="{{ asset('branding/unified-certificate-background.svg') }}" alt="">
+<div class="certificate-page unified-page" data-language="{{ $language }}" dir="{{ $isEnglish ? 'ltr' : 'rtl' }}" lang="{{ $language }}">
+    <img class="unified-certificate-bg" src="{{ asset('branding/unified-certificate-background.png') }}" alt="">
     @foreach ($config as $field)
         @php
             $type = $field['type'] ?? 'text';

@@ -52,9 +52,10 @@
         .qr-field canvas { width:100% !important;height:100% !important;max-width:100%;max-height:100%;display:block; }
         .signature-image { position:absolute;z-index:3;object-fit:contain; }
         @media print {
-            html, body { width:297mm; margin:0 !important; padding:0 !important; }
+            html, body { margin:0 !important; padding:0 !important; }
             .no-print { display: none !important; }
-            .certificate-page { break-inside:avoid; page-break-inside:avoid; break-after:page; page-break-after:always; }
+            body.print-ar .unified-page[data-language="en"], body.print-en .unified-page[data-language="ar"] { display:none !important; }
+            .certificate-page { margin:0 !important; break-after:page; page-break-after:always; }
             .certificate-page:last-child { break-after:auto; page-break-after:auto; }
         }
     </style>
@@ -63,17 +64,23 @@
     <div class="no-print">
         <span style="font-weight:500;">{{ isset($previewToken) ? 'معاينة' : 'طباعة' }} {{ $certificates->count() }} شهادة — {{ $certificates->pluck('certificate_number')->join('، ') }}</span>
         <div style="display:flex;gap:8px;">
-            @if (!isset($previewToken) && $certificates->contains(fn ($certificate) => $certificate->design?->isUnified() || $certificate->snapshotValue('template_engine') === 'unified'))
-                <a class="btn btn-primary" href="{{ request()->fullUrlWithQuery(['language' => 'ar']) }}">العربية</a>
-                <a class="btn btn-primary" href="{{ request()->fullUrlWithQuery(['language' => 'en']) }}">English</a>
-                <a class="btn btn-primary" href="{{ request()->fullUrlWithQuery(['language' => 'all']) }}">اللغتان</a>
-            @endif
+            @php
+                $hasUnifiedCertificates = $certificates->contains(fn ($certificate) => $certificate->design?->isUnified() || $certificate->snapshotValue('template_engine') === 'unified');
+                $hasArabicOutput = $certificates->contains(fn ($certificate) => in_array('ar', $certificate->outputLanguages(), true));
+                $hasEnglishOutput = $certificates->contains(fn ($certificate) => in_array('en', $certificate->outputLanguages(), true));
+            @endphp
             @if (isset($previewToken))
                 <form method="POST" action="{{ route('admin.students.certificates.confirm') }}">@csrf<input type="hidden" name="preview_token" value="{{ $previewToken }}"><button class="btn btn-success" onclick="return confirm('سيتم حجز الأرقام الظاهرة وتثبيت الشهادات. هل تريد المتابعة؟')">تثبيت وحجز الأرقام</button></form>
                 <a class="btn btn-primary" href="{{ route('admin.students.certificates.issue') }}">رجوع دون حجز</a>
             @else
-                <button class="btn btn-success" onclick="window.print()"> طباعة الكل</button>
                 <button class="btn btn-primary" onclick="window.close()">إغلاق</button>
+            @endif
+            @if ($hasUnifiedCertificates)
+                @if ($hasArabicOutput)<button class="btn btn-success" onclick="printCertificates('ar')">طباعة العربية</button>@endif
+                @if ($hasEnglishOutput)<button class="btn btn-success" onclick="printCertificates('en')">Print English</button>@endif
+                @if ($hasArabicOutput && $hasEnglishOutput)<button class="btn btn-success" onclick="printCertificates('all')">طباعة اللغتين</button>@endif
+            @else
+                <button class="btn btn-success" onclick="printCertificates('all')">طباعة الكل</button>
             @endif
         </div>
     </div>
@@ -183,6 +190,30 @@
     @endforeach
 
     <script>
+    async function printCertificates(language) {
+        document.body.classList.remove('print-ar', 'print-en');
+        if (language === 'ar' || language === 'en') {
+            document.body.classList.add('print-' + language);
+        }
+
+        var images = Array.from(document.images).filter(function (image) { return !image.complete; });
+        await Promise.all(images.map(function (image) {
+            return new Promise(function (resolve) {
+                image.addEventListener('load', resolve, { once: true });
+                image.addEventListener('error', resolve, { once: true });
+            });
+        }));
+        if (document.fonts && document.fonts.ready) {
+            await document.fonts.ready;
+        }
+        await new Promise(function (resolve) { requestAnimationFrame(function () { requestAnimationFrame(resolve); }); });
+        window.print();
+    }
+
+    window.addEventListener('afterprint', function () {
+        document.body.classList.remove('print-ar', 'print-en');
+    });
+
     document.addEventListener('DOMContentLoaded', function () {
         document.querySelectorAll('.fit-text').forEach(function (box) {
             var span = box.querySelector('span');

@@ -71,7 +71,9 @@ it('previews two languages with one provisional number and confirms one certific
         ->assertSee('عدد ساعات الدورة: 60')
         ->assertSee('Course hours: 60')
         ->assertSee('branding/logo.png')
-        ->assertSee('branding/unified-certificate-background.svg');
+        ->assertSee('branding/unified-certificate-background.png')
+        ->assertSee("printCertificates('ar')", false)
+        ->assertSee("printCertificates('en')", false);
     expect(Certificate::count())->toBe(0)
         ->and(CertificateNumberSequence::currentNumber(2026))->toBe(0);
 
