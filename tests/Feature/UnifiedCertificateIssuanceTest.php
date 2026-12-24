@@ -98,7 +98,12 @@ it('provides positionable defaults for the logo static wording evaluation and co
             'project_manager_label',
             'instructor_label',
         )
-        ->and($fields->firstWhere('type', 'logo')['y_mm'])->toBe(14.0);
+        ->and($fields->firstWhere('type', 'logo')['y_mm'])->toBe(14.0)
+        ->and($fields->firstWhere('type', 'barcode'))->toMatchArray([
+            'x_mm' => 9.0, 'y_mm' => 168.0, 'width_mm' => 22.0, 'height_mm' => 22.0,
+        ])
+        ->and($fields->firstWhere('type', 'evaluation')['x_mm'])->toBe(151.0)
+        ->and($fields->firstWhere('type', 'course_hours')['x_mm'])->toBe(91.0);
 });
 
 it('defaults the automatic evaluation to good when the enrollment has no grade', function () {

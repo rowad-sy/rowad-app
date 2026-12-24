@@ -48,7 +48,8 @@
         .field-logo img { width:100%;height:100%;object-fit:contain;display:block; }
         .fit-text { display:flex;align-items:center;justify-content:center;overflow:hidden;white-space:nowrap;line-height:1.15; }
         .fit-text span { display:inline-block;max-width:100%; }
-        .qr-field canvas { width:100%;height:100%;display:block; }
+        .qr-field { display:flex;align-items:center;justify-content:center; }
+        .qr-field canvas { width:100% !important;height:100% !important;max-width:100%;max-height:100%;display:block; }
         .signature-image { position:absolute;z-index:3;object-fit:contain; }
         @media print {
             .no-print { display: none !important; }
@@ -189,7 +190,12 @@
         });
         document.querySelectorAll('canvas[data-qr]').forEach(function (canvas) {
             if (!window.QRCode) return;
-            window.QRCode.toCanvas(canvas, canvas.dataset.qr, { errorCorrectionLevel: 'M', margin: 1, width: Math.max(canvas.clientWidth, canvas.clientHeight) * 2 });
+            var px = Math.min(canvas.clientWidth || 0, canvas.clientHeight || 0);
+            if (!px) return;
+            window.QRCode.toCanvas(canvas, canvas.dataset.qr, { errorCorrectionLevel: 'M', margin: 1, width: px * 2 }, function () {
+                canvas.style.width = '100%';
+                canvas.style.height = '100%';
+            });
         });
         @foreach ($certificates as $certificate)
             @continue($certificate->design?->isUnified() || $certificate->snapshotValue('template_engine') === 'unified')
