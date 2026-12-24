@@ -48,11 +48,14 @@ return new class extends Migration
         foreach ($fields as &$field) {
             $type = $field['type'] ?? null;
 
-            if ($type === 'barcode' && $this->matchesAnyLayout($field, [
-                [4, 159, 31, 31],
-                [6, 163, 29, 29],
-            ])) {
-                $changed = $this->setLayout($field, 9, 168, 22, 22) || $changed;
+            if ($type === 'barcode' && $this->hasDefaultBarcodeSize($field)) {
+                $oldWidth = (float) $field['width_mm'];
+                $oldHeight = (float) $field['height_mm'];
+                $field['x_mm'] = (float) ($field['x_mm'] ?? 0) + (($oldWidth - 22) / 2);
+                $field['y_mm'] = (float) ($field['y_mm'] ?? 0) + (($oldHeight - 22) / 2);
+                $field['width_mm'] = 22;
+                $field['height_mm'] = 22;
+                $changed = true;
             }
 
             if ($type === 'evaluation' && $this->matchesAnyLayout($field, [
@@ -83,6 +86,15 @@ return new class extends Migration
         }
 
         return false;
+    }
+
+    private function hasDefaultBarcodeSize(array $field): bool
+    {
+        $width = (float) ($field['width_mm'] ?? 0);
+        $height = (float) ($field['height_mm'] ?? 0);
+
+        return (abs($width - 29) < 0.01 && abs($height - 29) < 0.01)
+            || (abs($width - 31) < 0.01 && abs($height - 31) < 0.01);
     }
 
     private function matches(array $field, float $x, float $y, float $width, float $height): bool
